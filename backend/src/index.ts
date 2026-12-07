@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { swaggerUI } from '@hono/swagger-ui';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { AppEnv } from './middleware/auth.js';
 import { authRoutes } from './routes/auth.routes.js';
@@ -10,12 +11,12 @@ import { dashboardRoutes, transactionsRoutes } from './routes/transactions.route
 import { walletsRoutes } from './routes/wallets.routes.js';
 import { AppError } from './services/errors.js';
 
-const app = new OpenAPIHono<AppEnv>();
+const openApiApp = new OpenAPIHono<AppEnv>();
 
-app.use('/api/*', cors());
+openApiApp.use('/api/*', cors());
 
 // Global error handler for domain errors & unexpected exceptions
-app.onError((err, c) => {
+openApiApp.onError((err, c) => {
   if (err instanceof AppError) {
     return c.json(
       {
@@ -60,7 +61,7 @@ const healthRoute = createRoute({
   },
 });
 
-app.openapi(healthRoute, (c) => {
+openApiApp.openapi(healthRoute, (c) => {
   return c.json(
     {
       status: 'ok' as const,
@@ -72,22 +73,22 @@ app.openapi(healthRoute, (c) => {
 });
 
 // Mount API v1 routes
-app.route('/api/v1/auth', authRoutes);
-app.route('/api/v1/wallets', walletsRoutes);
-app.route('/api/v1/transactions', transactionsRoutes);
-app.route('/api/v1/dashboard', dashboardRoutes);
-app.route('/api/v1/groups', groupsRoutes);
-app.route('/api/v1/groups', groupSettlementsRoutes);
-app.route('/api/v1/settlements', settlementsRoutes);
+openApiApp.route('/api/v1/auth', authRoutes);
+openApiApp.route('/api/v1/wallets', walletsRoutes);
+openApiApp.route('/api/v1/transactions', transactionsRoutes);
+openApiApp.route('/api/v1/dashboard', dashboardRoutes);
+openApiApp.route('/api/v1/groups', groupsRoutes);
+openApiApp.route('/api/v1/groups', groupSettlementsRoutes);
+openApiApp.route('/api/v1/settlements', settlementsRoutes);
 
 // OpenAPI security scheme & documentation endpoints
-app.openAPIRegistry.registerComponent('securitySchemes', 'BearerAuth', {
+openApiApp.openAPIRegistry.registerComponent('securitySchemes', 'BearerAuth', {
   type: 'http',
   scheme: 'bearer',
   bearerFormat: 'JWT',
 });
 
-app.doc('/openapi.json', {
+openApiApp.doc('/openapi.json', {
   openapi: '3.0.0',
   info: {
     version: '0.1.0',
@@ -97,7 +98,11 @@ app.doc('/openapi.json', {
   },
 });
 
-app.get('/docs', swaggerUI({ url: '/openapi.json' }));
+openApiApp.get('/docs', swaggerUI({ url: '/openapi.json' }));
+
+// Explicit Hono root instance for @vercel/hono zero-config entrypoint detection
+const app = new Hono();
+app.route('/', openApiApp);
 
 if (!process.env.VERCEL) {
   const port = Number(process.env.PORT ?? 3000);

@@ -1,0 +1,410 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		867E6D26BE5EC1BBD37F2794 /* KosFlowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A46F59040EBB213DB29541 /* KosFlowApp.swift */; };
+		F40B01E8E1EB903661283AD0 /* SessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1604007E35185106861AB05 /* SessionViewModel.swift */; };
+		F03B9B20F601615CC4EFFA0C /* APIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65149EDC49FEAEC29A260D70 /* APIModels.swift */; };
+		A5F190F30188FE9BFB4E1680 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBE2F6BAC3E8F1954B5234FF /* APIClient.swift */; };
+		07FF929B8CBD3B7FADF7D542 /* TransferOCRParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 818EF99365864220F4A3A993 /* TransferOCRParser.swift */; };
+		334C8CBB115CA57FE5824A09 /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26663099D9534F850020370 /* KeychainManager.swift */; };
+		57B172A4D918E5A9C81559E2 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1BFCE23EEF2B32F8DED2AB0 /* AuthView.swift */; };
+		98EA1B9F19DE1D37F453F732 /* AuthViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9E7DE8BE20DFAA5871FFE53 /* AuthViewModel.swift */; };
+		FB2AED721D2061EA14F3628E /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E42AE96CBC5ECE18AB6FA387 /* DashboardView.swift */; };
+		8A5E21EDC0E3A7CFC3C2662F /* DashboardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FAD0B9424CCA619CA158913 /* DashboardViewModel.swift */; };
+		1AC833E8479185F8A4F122AD /* TransactionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB661A3E9DE1EEA9D93E97A /* TransactionsView.swift */; };
+		527848953269B149DCD486D0 /* TransactionsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46326DA9FDD65FC44B4CF70F /* TransactionsViewModel.swift */; };
+		3F921CF47D3576348325C5EA /* GroupDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E4BBF79F8CCA21605DC30B /* GroupDetailView.swift */; };
+		EDD1C2AC56C46FF0C257758D /* GroupsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0806A881B982230303B39C99 /* GroupsView.swift */; };
+		287DEA5D4E81F4CE690724FE /* GroupsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5344A755FDD3B3AC4C9EA616 /* GroupsViewModel.swift */; };
+		2DB9E3D0488DFD8741144413 /* SettlementSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974C08DEE931D6FEE6FF51F0 /* SettlementSheetView.swift */; };
+		DFCDE30F0856586256AF70CE /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61FAAACEB5B5EB40B80D489 /* ProfileView.swift */; };
+		97D95EF7FFF1578D06785A3F /* WalletsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A133C82ADBE65F1CFACF3F9E /* WalletsView.swift */; };
+		EF25406E4A25306A4E70BC29 /* WalletsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 529E76E25CB3C60E1A08865B /* WalletsViewModel.swift */; };
+		01DFC6C5AA94E085A52E5059 /* KosFlowShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF909F5F1045C2EABE7FF43 /* KosFlowShortcuts.swift */; };
+		F330A74AC85A484CF01CA6A9 /* LogTransactionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691978C9C2C0CF029C3E8ECF /* LogTransactionIntent.swift */; };
+		7A34DC0D519C3FC850C03A8F /* VerifyTransferIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27EF008ADF99EFABA9D93F3B /* VerifyTransferIntent.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		30A46F59040EBB213DB29541 /* KosFlowApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowApp.swift"; sourceTree = "<group>"; };
+		E1604007E35185106861AB05 /* SessionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionViewModel.swift"; sourceTree = "<group>"; };
+		65149EDC49FEAEC29A260D70 /* APIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "APIModels.swift"; sourceTree = "<group>"; };
+		CBE2F6BAC3E8F1954B5234FF /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "APIClient.swift"; sourceTree = "<group>"; };
+		818EF99365864220F4A3A993 /* TransferOCRParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransferOCRParser.swift"; sourceTree = "<group>"; };
+		E26663099D9534F850020370 /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeychainManager.swift"; sourceTree = "<group>"; };
+		E1BFCE23EEF2B32F8DED2AB0 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AuthView.swift"; sourceTree = "<group>"; };
+		C9E7DE8BE20DFAA5871FFE53 /* AuthViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AuthViewModel.swift"; sourceTree = "<group>"; };
+		E42AE96CBC5ECE18AB6FA387 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DashboardView.swift"; sourceTree = "<group>"; };
+		5FAD0B9424CCA619CA158913 /* DashboardViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DashboardViewModel.swift"; sourceTree = "<group>"; };
+		4FB661A3E9DE1EEA9D93E97A /* TransactionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionsView.swift"; sourceTree = "<group>"; };
+		46326DA9FDD65FC44B4CF70F /* TransactionsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionsViewModel.swift"; sourceTree = "<group>"; };
+		A4E4BBF79F8CCA21605DC30B /* GroupDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupDetailView.swift"; sourceTree = "<group>"; };
+		0806A881B982230303B39C99 /* GroupsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupsView.swift"; sourceTree = "<group>"; };
+		5344A755FDD3B3AC4C9EA616 /* GroupsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupsViewModel.swift"; sourceTree = "<group>"; };
+		974C08DEE931D6FEE6FF51F0 /* SettlementSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettlementSheetView.swift"; sourceTree = "<group>"; };
+		B61FAAACEB5B5EB40B80D489 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileView.swift"; sourceTree = "<group>"; };
+		A133C82ADBE65F1CFACF3F9E /* WalletsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletsView.swift"; sourceTree = "<group>"; };
+		529E76E25CB3C60E1A08865B /* WalletsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletsViewModel.swift"; sourceTree = "<group>"; };
+		FCF909F5F1045C2EABE7FF43 /* KosFlowShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowShortcuts.swift"; sourceTree = "<group>"; };
+		691978C9C2C0CF029C3E8ECF /* LogTransactionIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LogTransactionIntent.swift"; sourceTree = "<group>"; };
+		27EF008ADF99EFABA9D93F3B /* VerifyTransferIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VerifyTransferIntent.swift"; sourceTree = "<group>"; };
+		D4379ECE4FF76C8B7F3FE3E2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
+		0E02801FA702AFB745F9923B /* KosFlow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "KosFlow.entitlements"; sourceTree = "<group>"; };
+		F8A95F6CA59806AE8AB47847 /* KosFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KosFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		29B2D46AA747A59804D46E1F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7882D14E196057770B59E53D = {
+			isa = PBXGroup;
+			children = (
+				7041160EAA92858DF0B95181 /* KosFlow */,
+				BF7A2D27A78D590BDEF15AF2 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		BF7A2D27A78D590BDEF15AF2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F8A95F6CA59806AE8AB47847 /* KosFlow.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7041160EAA92858DF0B95181 /* KosFlow */ = {
+			isa = PBXGroup;
+			children = (
+				D1D0524B025E57AFFF263442 /* App */,
+				35D315DEBBF45F223B169A61 /* Core */,
+				984D844B917CCD4C29DE2A97 /* Features */,
+				EBCCA996553CC6370DA02F12 /* Intents */,
+				0E02801FA702AFB745F9923B /* KosFlow.entitlements */,
+			);
+			path = "KosFlow";
+			sourceTree = "<group>";
+		};
+		D1D0524B025E57AFFF263442 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				D4379ECE4FF76C8B7F3FE3E2 /* Info.plist */,
+				30A46F59040EBB213DB29541 /* KosFlowApp.swift */,
+				E1604007E35185106861AB05 /* SessionViewModel.swift */,
+			);
+			path = "App";
+			sourceTree = "<group>";
+		};
+		35D315DEBBF45F223B169A61 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				58A7C1C28A466D7C1F89767F /* Network */,
+				858964B697BCC252A5DCF6C3 /* OCR */,
+				391D399A901B3B891482520A /* Security */,
+			);
+			path = "Core";
+			sourceTree = "<group>";
+		};
+		58A7C1C28A466D7C1F89767F /* Network */ = {
+			isa = PBXGroup;
+			children = (
+				CBE2F6BAC3E8F1954B5234FF /* APIClient.swift */,
+				65149EDC49FEAEC29A260D70 /* APIModels.swift */,
+			);
+			path = "Network";
+			sourceTree = "<group>";
+		};
+		858964B697BCC252A5DCF6C3 /* OCR */ = {
+			isa = PBXGroup;
+			children = (
+				818EF99365864220F4A3A993 /* TransferOCRParser.swift */,
+			);
+			path = "OCR";
+			sourceTree = "<group>";
+		};
+		391D399A901B3B891482520A /* Security */ = {
+			isa = PBXGroup;
+			children = (
+				E26663099D9534F850020370 /* KeychainManager.swift */,
+			);
+			path = "Security";
+			sourceTree = "<group>";
+		};
+		984D844B917CCD4C29DE2A97 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				449D9955D41B727CBAD87A2C /* Auth */,
+				F1EB4C128DD3C7054B08640B /* Dashboard */,
+				ACB59FA0D5522187376BFA5C /* Groups */,
+				39CDF19DDE9DF0883B96E30D /* Settlements */,
+				7472C10F9E5D1C1AC6BE990E /* Wallets */,
+			);
+			path = "Features";
+			sourceTree = "<group>";
+		};
+		449D9955D41B727CBAD87A2C /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				E1BFCE23EEF2B32F8DED2AB0 /* AuthView.swift */,
+				C9E7DE8BE20DFAA5871FFE53 /* AuthViewModel.swift */,
+			);
+			path = "Auth";
+			sourceTree = "<group>";
+		};
+		F1EB4C128DD3C7054B08640B /* Dashboard */ = {
+			isa = PBXGroup;
+			children = (
+				E42AE96CBC5ECE18AB6FA387 /* DashboardView.swift */,
+				5FAD0B9424CCA619CA158913 /* DashboardViewModel.swift */,
+				4FB661A3E9DE1EEA9D93E97A /* TransactionsView.swift */,
+				46326DA9FDD65FC44B4CF70F /* TransactionsViewModel.swift */,
+			);
+			path = "Dashboard";
+			sourceTree = "<group>";
+		};
+		ACB59FA0D5522187376BFA5C /* Groups */ = {
+			isa = PBXGroup;
+			children = (
+				A4E4BBF79F8CCA21605DC30B /* GroupDetailView.swift */,
+				0806A881B982230303B39C99 /* GroupsView.swift */,
+				5344A755FDD3B3AC4C9EA616 /* GroupsViewModel.swift */,
+			);
+			path = "Groups";
+			sourceTree = "<group>";
+		};
+		39CDF19DDE9DF0883B96E30D /* Settlements */ = {
+			isa = PBXGroup;
+			children = (
+				974C08DEE931D6FEE6FF51F0 /* SettlementSheetView.swift */,
+			);
+			path = "Settlements";
+			sourceTree = "<group>";
+		};
+		7472C10F9E5D1C1AC6BE990E /* Wallets */ = {
+			isa = PBXGroup;
+			children = (
+				B61FAAACEB5B5EB40B80D489 /* ProfileView.swift */,
+				A133C82ADBE65F1CFACF3F9E /* WalletsView.swift */,
+				529E76E25CB3C60E1A08865B /* WalletsViewModel.swift */,
+			);
+			path = "Wallets";
+			sourceTree = "<group>";
+		};
+		EBCCA996553CC6370DA02F12 /* Intents */ = {
+			isa = PBXGroup;
+			children = (
+				FCF909F5F1045C2EABE7FF43 /* KosFlowShortcuts.swift */,
+				691978C9C2C0CF029C3E8ECF /* LogTransactionIntent.swift */,
+				27EF008ADF99EFABA9D93F3B /* VerifyTransferIntent.swift */,
+			);
+			path = "Intents";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B9970A4470C5E898E20EB161 /* KosFlow */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDC96F7C1D62EA89141E06E0 /* Build configuration list for PBXNativeTarget "KosFlow" */;
+			buildPhases = (
+				E7209FB05162B7572F88D05E /* Sources */,
+				29B2D46AA747A59804D46E1F /* Frameworks */,
+				66F8606E9F0A136E2228EBCB /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KosFlow;
+			productName = KosFlow;
+			productReference = F8A95F6CA59806AE8AB47847 /* KosFlow.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		24EB6237FC0E850A08D4761B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 4623F89214148A3820E2F59A /* Build configuration list for PBXProject "KosFlow" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 7882D14E196057770B59E53D;
+			productRefGroup = BF7A2D27A78D590BDEF15AF2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B9970A4470C5E898E20EB161 /* KosFlow */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		66F8606E9F0A136E2228EBCB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E7209FB05162B7572F88D05E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				867E6D26BE5EC1BBD37F2794 /* KosFlowApp.swift in Sources */,
+				F40B01E8E1EB903661283AD0 /* SessionViewModel.swift in Sources */,
+				F03B9B20F601615CC4EFFA0C /* APIModels.swift in Sources */,
+				A5F190F30188FE9BFB4E1680 /* APIClient.swift in Sources */,
+				07FF929B8CBD3B7FADF7D542 /* TransferOCRParser.swift in Sources */,
+				334C8CBB115CA57FE5824A09 /* KeychainManager.swift in Sources */,
+				57B172A4D918E5A9C81559E2 /* AuthView.swift in Sources */,
+				98EA1B9F19DE1D37F453F732 /* AuthViewModel.swift in Sources */,
+				FB2AED721D2061EA14F3628E /* DashboardView.swift in Sources */,
+				8A5E21EDC0E3A7CFC3C2662F /* DashboardViewModel.swift in Sources */,
+				1AC833E8479185F8A4F122AD /* TransactionsView.swift in Sources */,
+				527848953269B149DCD486D0 /* TransactionsViewModel.swift in Sources */,
+				3F921CF47D3576348325C5EA /* GroupDetailView.swift in Sources */,
+				EDD1C2AC56C46FF0C257758D /* GroupsView.swift in Sources */,
+				287DEA5D4E81F4CE690724FE /* GroupsViewModel.swift in Sources */,
+				2DB9E3D0488DFD8741144413 /* SettlementSheetView.swift in Sources */,
+				DFCDE30F0856586256AF70CE /* ProfileView.swift in Sources */,
+				97D95EF7FFF1578D06785A3F /* WalletsView.swift in Sources */,
+				EF25406E4A25306A4E70BC29 /* WalletsViewModel.swift in Sources */,
+				01DFC6C5AA94E085A52E5059 /* KosFlowShortcuts.swift in Sources */,
+				F330A74AC85A484CF01CA6A9 /* LogTransactionIntent.swift in Sources */,
+				7A34DC0D519C3FC850C03A8F /* VerifyTransferIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		EC86DC4F4B4C60C3EC031655 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		7BF40F069D95C38DE60AA602 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		339F2120A275E8028CC42767 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = KosFlow/KosFlow.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KosFlow/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kosflow.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		17234DA728CB8FFFA593E13A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = KosFlow/KosFlow.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KosFlow/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kosflow.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4623F89214148A3820E2F59A /* Build configuration list for PBXProject "KosFlow" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EC86DC4F4B4C60C3EC031655 /* Debug */,
+				7BF40F069D95C38DE60AA602 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDC96F7C1D62EA89141E06E0 /* Build configuration list for PBXNativeTarget "KosFlow" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				339F2120A275E8028CC42767 /* Debug */,
+				17234DA728CB8FFFA593E13A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 24EB6237FC0E850A08D4761B /* Project object */;
+}

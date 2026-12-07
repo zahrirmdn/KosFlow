@@ -1,0 +1,221 @@
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class GroupsViewModel {
+    var groups: [GroupDTO] = []
+    var isLoading: Bool = false
+    var errorMessage: String?
+
+    func loadGroups() async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            groups = try await APIClient.shared.fetchGroups()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func createGroup(name: String, description: String?, displayName: String?) async -> GroupDTO? {
+        errorMessage = nil
+        do {
+            let response = try await APIClient.shared.createGroup(
+                name: name,
+                description: description?.isEmpty == true ? nil : description,
+                displayName: displayName?.isEmpty == true ? nil : displayName
+            )
+            await loadGroups()
+            return response.group
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func joinGroup(inviteCode: String, displayName: String?) async -> GroupDTO? {
+        errorMessage = nil
+        do {
+            let response = try await APIClient.shared.joinGroup(
+                inviteCode: inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                displayName: displayName?.isEmpty == true ? nil : displayName
+            )
+            await loadGroups()
+            return response.group
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+}
+
+@Observable
+@MainActor
+final class GroupDetailViewModel {
+    let group: GroupDTO
+    var balances: GroupBalancesResponse?
+    var wallets: [WalletDTO] = []
+    var isLoading: Bool = false
+    var errorMessage: String?
+    var successMessage: String?
+
+    init(group: GroupDTO) {
+        self.group = group
+    }
+
+    func load() async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            async let balancesTask = APIClient.shared.fetchGroupBalances(groupId: group.id)
+            async let walletsTask = APIClient.shared.fetchWallets()
+            let (fetchedBalances, fetchedWallets) = try await (balancesTask, walletsTask)
+            balances = fetchedBalances
+            wallets = fetchedWallets
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func addGuestMember(displayName: String) async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.addGuestMember(groupId: group.id, displayName: displayName)
+            await load()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func createGroupSplitExpense(
+        walletId: String,
+        totalAmountIdr: Int64,
+        note: String?,
+        splitMethod: SplitMethod,
+        participantMemberIds: [String],
+        exactAllocations: [ExactAllocationRequest]
+    ) async -> Bool {
+        errorMessage = nil
+        do {
+            let request = CreateTransactionRequest(
+                type: .groupSplit,
+                walletId: walletId,
+                useDefaultWallet: false,
+                toWalletId: nil,
+                categoryId: nil,
+                groupId: group.id,
+                totalAmountIdr: totalAmountIdr,
+                note: note?.isEmpty == true ? nil : note,
+                source: .app,
+                idempotencyKey: UUID().uuidString,
+                occurredAt: nil,
+                splitMethod: splitMethod,
+                participantMemberIds: splitMethod == .equal ? participantMemberIds : nil,
+                exactAllocations: splitMethod == .exact ? exactAllocations : nil
+            )
+            _ = try await APIClient.shared.createTransaction(request)
+            await load()
+            successMessage = "Patungan berhasil dicatat."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func createSettlement(
+        fromMemberId: String?,
+        toMemberId: String,
+        amountIdr: Int64,
+        fromWalletId: String?,
+        note: String?,
+        ocrExtractedAmountIdr: Int64?,
+        ocrRawSnippet: String?
+    ) async -> SettlementDTO? {
+        errorMessage = nil
+        do {
+            let settlement = try await APIClient.shared.createSettlement(
+                groupId: group.id,
+                payload: CreateSettlementRequest(
+                    fromMemberId: fromMemberId,
+                    toMemberId: toMemberId,
+                    amountIdr: amountIdr,
+                    fromWalletId: fromWalletId,
+                    toWalletId: nil,
+                    note: note?.isEmpty == true ? nil : note,
+                    ocrExtractedAmountIdr: ocrExtractedAmountIdr,
+                    ocrRawSnippet: ocrRawSnippet
+                )
+            )
+            await load()
+            successMessage = "Pengajuan pelunasan dibuat (menunggu konfirmasi kreditur)."
+            return settlement
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func confirmSettlement(settlementId: String, toWalletId: String?) async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.confirmSettlement(
+                settlementId: settlementId,
+                toWalletId: toWalletId
+            )
+            await load()
+            successMessage = "Pelunasan berhasil dikonfirmasi."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func leaveGroup() async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.leaveGroup(groupId: group.id)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func buildShareSummaryText(paymentAccountInfo: String) -> String {
+        var lines: [String] = [
+            "*Tagihan Patungan KosFlow — \(group.name)*",
+            "Kode Grup: \(group.inviteCode)",
+            "",
+        ]
+
+        let debts = balances?.simplifiedDebts ?? []
+        if debts.isEmpty {
+            lines.append("Semua saldo anggota sudah lunas (Rp0).")
+        } else {
+            lines.append("*Ringkasan Transfer Paling Ringkas:*")
+            for debt in debts {
+                lines.append("• \(debt.fromDisplayName) → \(debt.toDisplayName): \(IDRFormatter.format(debt.amountIdr))")
+            }
+        }
+
+        let trimmedAccount = paymentAccountInfo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedAccount.isEmpty {
+            lines.append("")
+            lines.append("*Rekening / E-Wallet Tujuan:*")
+            lines.append(trimmedAccount)
+        }
+
+        lines.append("")
+        lines.append("_Dikirim dari KosFlow_")
+        return lines.joined(separator: "\n")
+    }
+}

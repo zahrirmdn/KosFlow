@@ -1,0 +1,420 @@
+import { relations, sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+export const walletTypeEnum = pgEnum('wallet_type', ['cash', 'bank', 'ewallet']);
+
+export const categoryTypeEnum = pgEnum('category_type', ['income', 'expense']);
+
+export const groupMemberRoleEnum = pgEnum('group_member_role', ['admin', 'member']);
+
+export const transactionTypeEnum = pgEnum('transaction_type', [
+  'income',
+  'expense',
+  'transfer',
+  'group_split',
+]);
+
+export const transactionSourceEnum = pgEnum('transaction_source', ['app', 'shortcut']);
+
+export const splitStatusEnum = pgEnum('split_status', ['unpaid', 'partial', 'settled']);
+
+export const settlementStatusEnum = pgEnum('settlement_status', [
+  'pending',
+  'confirmed',
+  'rejected',
+]);
+
+// ============================================================================
+// 1. users
+// ============================================================================
+
+export const users = pgTable('users', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  email: text('email').unique(),
+  passwordHash: text('password_hash'),
+  appleSub: text('apple_sub').unique(),
+  avatarUrl: text('avatar_url'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ============================================================================
+// 2. wallets
+// ============================================================================
+
+export const wallets = pgTable(
+  'wallets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    type: walletTypeEnum('type').notNull().default('bank'),
+    balanceIdr: bigint('balance_idr', { mode: 'number' }).notNull().default(0),
+    isDefault: boolean('is_default').notNull().default(false),
+    isArchived: boolean('is_archived').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('wallets_user_id_idx').on(t.userId),
+    uniqueIndex('wallets_user_default_uidx')
+      .on(t.userId)
+      .where(sql`${t.isDefault} = true AND ${t.isArchived} = false`),
+  ]
+);
+
+// ============================================================================
+// 3. categories
+// ============================================================================
+
+export const categories = pgTable(
+  'categories',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    type: categoryTypeEnum('type').notNull(),
+    icon: text('icon').notNull().default('tag'),
+    colorHex: varchar('color_hex', { length: 7 }).notNull().default('#6366F1'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('categories_user_id_idx').on(t.userId)]
+);
+
+// ============================================================================
+// 4. groups
+// ============================================================================
+
+export const groups = pgTable('groups', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  description: text('description'),
+  inviteCode: varchar('invite_code', { length: 6 }).notNull().unique(),
+  createdByUserId: uuid('created_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  isArchived: boolean('is_archived').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ============================================================================
+// 5. group_members (supports Guest Member with nullable userId)
+// ============================================================================
+
+export const groupMembers = pgTable(
+  'group_members',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    displayName: text('display_name').notNull(),
+    role: groupMemberRoleEnum('role').notNull().default('member'),
+    isGuest: boolean('is_guest').notNull().default(false),
+    isActive: boolean('is_active').notNull().default(true),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+    leftAt: timestamp('left_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('group_members_group_active_idx').on(t.groupId, t.isActive),
+    index('group_members_user_id_idx').on(t.userId),
+    uniqueIndex('group_members_group_user_active_uidx')
+      .on(t.groupId, t.userId)
+      .where(sql`${t.userId} IS NOT NULL AND ${t.isActive} = true`),
+    check(
+      'group_members_guest_consistency_chk',
+      sql`(${t.isGuest} = true AND ${t.userId} IS NULL) OR (${t.isGuest} = false AND ${t.userId} IS NOT NULL)`
+    ),
+  ]
+);
+
+// ============================================================================
+// 6. transactions
+// ============================================================================
+
+export const transactions = pgTable(
+  'transactions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    walletId: uuid('wallet_id')
+      .notNull()
+      .references(() => wallets.id, { onDelete: 'restrict' }),
+    toWalletId: uuid('to_wallet_id').references(() => wallets.id, { onDelete: 'restrict' }),
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    type: transactionTypeEnum('type').notNull(),
+    totalAmountIdr: bigint('total_amount_idr', { mode: 'number' }).notNull(),
+    personalShareIdr: bigint('personal_share_idr', { mode: 'number' }).notNull().default(0),
+    note: text('note'),
+    source: transactionSourceEnum('source').notNull().default('app'),
+    idempotencyKey: text('idempotency_key'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('transactions_user_occurred_idx').on(t.userId, t.occurredAt),
+    index('transactions_wallet_id_idx').on(t.walletId),
+    index('transactions_group_id_idx').on(t.groupId),
+    uniqueIndex('transactions_user_idempotency_uidx')
+      .on(t.userId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    check('transactions_total_amount_positive_chk', sql`${t.totalAmountIdr} > 0`),
+    check(
+      'transactions_personal_share_bounds_chk',
+      sql`${t.personalShareIdr} >= 0 AND ${t.personalShareIdr} <= ${t.totalAmountIdr}`
+    ),
+    check(
+      'transactions_transfer_target_chk',
+      sql`${t.type} <> 'transfer' OR (${t.toWalletId} IS NOT NULL AND ${t.toWalletId} <> ${t.walletId})`
+    ),
+  ]
+);
+
+// ============================================================================
+// 7. expense_splits
+// ============================================================================
+
+export const expenseSplits = pgTable(
+  'expense_splits',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    transactionId: uuid('transaction_id')
+      .notNull()
+      .references(() => transactions.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    creditorMemberId: uuid('creditor_member_id')
+      .notNull()
+      .references(() => groupMembers.id, { onDelete: 'restrict' }),
+    debtorMemberId: uuid('debtor_member_id')
+      .notNull()
+      .references(() => groupMembers.id, { onDelete: 'restrict' }),
+    owedAmountIdr: bigint('owed_amount_idr', { mode: 'number' }).notNull(),
+    paidAmountIdr: bigint('paid_amount_idr', { mode: 'number' }).notNull().default(0),
+    status: splitStatusEnum('status').notNull().default('unpaid'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('expense_splits_transaction_id_idx').on(t.transactionId),
+    index('expense_splits_fifo_idx').on(
+      t.groupId,
+      t.creditorMemberId,
+      t.debtorMemberId,
+      t.status,
+      t.createdAt
+    ),
+    check('expense_splits_owed_positive_chk', sql`${t.owedAmountIdr} > 0`),
+    check(
+      'expense_splits_paid_bounds_chk',
+      sql`${t.paidAmountIdr} >= 0 AND ${t.paidAmountIdr} <= ${t.owedAmountIdr}`
+    ),
+  ]
+);
+
+// ============================================================================
+// 8. settlements
+// ============================================================================
+
+export const settlements = pgTable(
+  'settlements',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    fromMemberId: uuid('from_member_id')
+      .notNull()
+      .references(() => groupMembers.id, { onDelete: 'restrict' }),
+    toMemberId: uuid('to_member_id')
+      .notNull()
+      .references(() => groupMembers.id, { onDelete: 'restrict' }),
+    amountIdr: bigint('amount_idr', { mode: 'number' }).notNull(),
+    fromWalletId: uuid('from_wallet_id').references(() => wallets.id, { onDelete: 'set null' }),
+    toWalletId: uuid('to_wallet_id').references(() => wallets.id, { onDelete: 'set null' }),
+    status: settlementStatusEnum('status').notNull().default('pending'),
+    note: text('note'),
+    ocrExtractedAmountIdr: bigint('ocr_extracted_amount_idr', { mode: 'number' }),
+    ocrRawSnippet: text('ocr_raw_snippet'),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    confirmedByUserId: uuid('confirmed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('settlements_group_status_idx').on(t.groupId, t.status),
+    index('settlements_to_member_status_idx').on(t.toMemberId, t.status),
+    index('settlements_from_member_status_idx').on(t.fromMemberId, t.status),
+    check('settlements_amount_positive_chk', sql`${t.amountIdr} > 0`),
+    check('settlements_distinct_members_chk', sql`${t.fromMemberId} <> ${t.toMemberId}`),
+    check(
+      'settlements_ocr_amount_positive_chk',
+      sql`${t.ocrExtractedAmountIdr} IS NULL OR ${t.ocrExtractedAmountIdr} > 0`
+    ),
+  ]
+);
+
+// ============================================================================
+// Relations
+// ============================================================================
+
+export const usersRelations = relations(users, ({ many }) => ({
+  wallets: many(wallets),
+  categories: many(categories),
+  createdGroups: many(groups),
+  groupMemberships: many(groupMembers),
+  transactions: many(transactions),
+}));
+
+export const walletsRelations = relations(wallets, ({ one, many }) => ({
+  user: one(users, {
+    fields: [wallets.userId],
+    references: [users.id],
+  }),
+  transactions: many(transactions, { relationName: 'sourceWallet' }),
+  incomingTransfers: many(transactions, { relationName: 'destinationWallet' }),
+}));
+
+export const categoriesRelations = relations(categories, ({ one, many }) => ({
+  user: one(users, {
+    fields: [categories.userId],
+    references: [users.id],
+  }),
+  transactions: many(transactions),
+}));
+
+export const groupsRelations = relations(groups, ({ one, many }) => ({
+  createdBy: one(users, {
+    fields: [groups.createdByUserId],
+    references: [users.id],
+  }),
+  members: many(groupMembers),
+  transactions: many(transactions),
+  expenseSplits: many(expenseSplits),
+  settlements: many(settlements),
+}));
+
+export const groupMembersRelations = relations(groupMembers, ({ one, many }) => ({
+  group: one(groups, {
+    fields: [groupMembers.groupId],
+    references: [groups.id],
+  }),
+  user: one(users, {
+    fields: [groupMembers.userId],
+    references: [users.id],
+  }),
+  creditedSplits: many(expenseSplits, { relationName: 'creditorMember' }),
+  debitedSplits: many(expenseSplits, { relationName: 'debtorMember' }),
+  outgoingSettlements: many(settlements, { relationName: 'settlementPayer' }),
+  incomingSettlements: many(settlements, { relationName: 'settlementPayee' }),
+}));
+
+export const transactionsRelations = relations(transactions, ({ one, many }) => ({
+  user: one(users, {
+    fields: [transactions.userId],
+    references: [users.id],
+  }),
+  wallet: one(wallets, {
+    fields: [transactions.walletId],
+    references: [wallets.id],
+    relationName: 'sourceWallet',
+  }),
+  toWallet: one(wallets, {
+    fields: [transactions.toWalletId],
+    references: [wallets.id],
+    relationName: 'destinationWallet',
+  }),
+  category: one(categories, {
+    fields: [transactions.categoryId],
+    references: [categories.id],
+  }),
+  group: one(groups, {
+    fields: [transactions.groupId],
+    references: [groups.id],
+  }),
+  splits: many(expenseSplits),
+}));
+
+export const expenseSplitsRelations = relations(expenseSplits, ({ one }) => ({
+  transaction: one(transactions, {
+    fields: [expenseSplits.transactionId],
+    references: [transactions.id],
+  }),
+  group: one(groups, {
+    fields: [expenseSplits.groupId],
+    references: [groups.id],
+  }),
+  creditorMember: one(groupMembers, {
+    fields: [expenseSplits.creditorMemberId],
+    references: [groupMembers.id],
+    relationName: 'creditorMember',
+  }),
+  debtorMember: one(groupMembers, {
+    fields: [expenseSplits.debtorMemberId],
+    references: [groupMembers.id],
+    relationName: 'debtorMember',
+  }),
+}));
+
+export const settlementsRelations = relations(settlements, ({ one }) => ({
+  group: one(groups, {
+    fields: [settlements.groupId],
+    references: [groups.id],
+  }),
+  fromMember: one(groupMembers, {
+    fields: [settlements.fromMemberId],
+    references: [groupMembers.id],
+    relationName: 'settlementPayer',
+  }),
+  toMember: one(groupMembers, {
+    fields: [settlements.toMemberId],
+    references: [groupMembers.id],
+    relationName: 'settlementPayee',
+  }),
+  fromWallet: one(wallets, {
+    fields: [settlements.fromWalletId],
+    references: [wallets.id],
+  }),
+  toWallet: one(wallets, {
+    fields: [settlements.toWalletId],
+    references: [wallets.id],
+  }),
+  createdBy: one(users, {
+    fields: [settlements.createdByUserId],
+    references: [users.id],
+  }),
+  confirmedBy: one(users, {
+    fields: [settlements.confirmedByUserId],
+    references: [users.id],
+  }),
+}));

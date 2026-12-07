@@ -2,7 +2,6 @@ import { serve } from '@hono/node-server';
 import { swaggerUI } from '@hono/swagger-ui';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { cors } from 'hono/cors';
-import { handle } from 'hono/vercel';
 import type { AppEnv } from './middleware/auth.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { groupsRoutes } from './routes/groups.routes.js';
@@ -114,5 +113,4 @@ if (!process.env.VERCEL) {
   );
 }
 
-export { app };
-export default handle(app);
+export default app;

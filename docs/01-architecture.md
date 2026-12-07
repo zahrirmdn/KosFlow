@@ -16,7 +16,7 @@ Dokumen ini menjadi acuan arsitektur end-to-end KosFlow berdasarkan SRS v1.1 dan
                                 ▼
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Hono REST API (TypeScript + @hono/zod-openapi + Drizzle ORM)         │
-│  • Deploy: Vercel Node.js Serverless (`backend/api/index.ts`)        │
+│  • Deploy: Vercel Zero-Config Hono (`backend/src/index.ts`)          │
 │  • Lokal : `@hono/node-server` (`npm run dev`, port 3000)            │
 │  • OpenAPI Spec: `/openapi.json` & Swagger UI: `/docs`               │
 └───────────────────────────────┬──────────────────────────────────────┘
@@ -34,7 +34,7 @@ Dokumen ini menjadi acuan arsitektur end-to-end KosFlow berdasarkan SRS v1.1 dan
 ### Keputusan Koneksi Database (Wajib Dipertahankan)
 - File `backend/src/db/index.ts` **wajib** memakai `Pool` dari `@neondatabase/serverless` + `neonConfig.webSocketConstructor = ws` dengan adapter `drizzle-orm/neon-serverless`.
 - **Dilarang** mengganti ke `drizzle-orm/neon-http` karena operasi patungan dan pelunasan memerlukan interactive `db.transaction(...)` dengan row-level locking (`.for('update')`).
-- Pada deployment Vercel, `backend/src/index.ts` mengekspor `handle(app)` dari `hono/vercel` dan hanya menjalankan `serve(...)` saat `!process.env.VERCEL`.
+- Pada deployment Vercel (zero-config Hono), `backend/src/index.ts` mengekspor instance Hono (`export default app;`) dan hanya menjalankan `serve(...)` saat `!process.env.VERCEL`. `backend/vercel.json` menggunakan `"framework": "hono"` tanpa `outputDirectory` atau `rewrites` statis.
 
 ## 2. Penanganan Cold Start Neon PostgreSQL
 
@@ -64,5 +64,5 @@ Sesuai SRS Bagian 2.5 & 5.3, data keuangan pribadi pengguna **tidak boleh pernah
 - `backend/src/middleware/`: `auth.ts` (JWT Bearer verification), `rate-limit.ts` (proteksi `/auth/*` & `/groups/join`).
 - `backend/src/services/`: `expense.service.ts` (logika atomik patungan, pelunasan FIFO, Debt Simplification, soft-leave), `errors.ts`.
 - `backend/src/validators/` & `backend/src/routes/`: Kontrak Zod OpenAPI & handler endpoint `/api/v1/*`.
-- `backend/api/index.ts` & `backend/vercel.json`: Entry point Vercel Serverless.
+- `backend/vercel.json`: Konfigurasi minimal zero-config Hono (`"framework": "hono"`).
 - `ios/KosFlow/`: `App/`, `Core/` (`Security`, `Network`, `OCR`), `Features/` (`Auth`, `Dashboard`, `Wallets`, `Groups`, `Settlements`), `Intents/`.

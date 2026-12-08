@@ -71,8 +71,10 @@ Status kode standar:
 ### E. Settlements (`backend/src/routes/settlements.routes.ts`)
 | Method | Endpoint | Auth | Deskripsi |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/groups/:id/settlements` | Bearer JWT (Active Member) | Daftar riwayat & pengajuan pelunasan di grup |
 | `POST` | `/api/v1/groups/:id/settlements` | Bearer JWT (Active Member) | Ajukan pelunasan status `pending` (opsional `fromWalletId`, `ocrExtractedAmountIdr`, `ocrRawSnippet`) |
 | `PATCH` | `/api/v1/settlements/:id/confirm` | Bearer JWT (Creditor) | Konfirmasi pelunasan atomik (`pending -> confirmed`), update dompet (tanpa cashflow), alokasi FIFO ke `expense_splits` |
+| `PATCH` | `/api/v1/settlements/:id/reject` | Bearer JWT (Creditor) | Tolak pelunasan (`pending -> rejected`) dengan `reason` (min. 3 karakter) tanpa mengubah saldo dompet/utang |
 | `GET` | `/api/v1/settlements/match-candidates` | Bearer JWT | Cocokkan `?amountIdr=&toleranceIdr=` hasil OCR dengan pelunasan `pending` milik user |
 
 ## 3. Kontrak Khusus Apple Shortcuts

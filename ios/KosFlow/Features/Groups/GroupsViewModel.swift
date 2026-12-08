@@ -57,6 +57,7 @@ final class GroupsViewModel {
 final class GroupDetailViewModel {
     let group: GroupDTO
     var balances: GroupBalancesResponse?
+    var settlements: [GroupSettlementItemDTO] = []
     var wallets: [WalletDTO] = []
     var isLoading: Bool = false
     var errorMessage: String?
@@ -73,9 +74,15 @@ final class GroupDetailViewModel {
 
         do {
             async let balancesTask = APIClient.shared.fetchGroupBalances(groupId: group.id)
+            async let settlementsTask = APIClient.shared.fetchGroupSettlements(groupId: group.id)
             async let walletsTask = APIClient.shared.fetchWallets()
-            let (fetchedBalances, fetchedWallets) = try await (balancesTask, walletsTask)
+            let (fetchedBalances, fetchedSettlements, fetchedWallets) = try await (
+                balancesTask,
+                settlementsTask,
+                walletsTask
+            )
             balances = fetchedBalances
+            settlements = fetchedSettlements
             wallets = fetchedWallets
         } catch {
             errorMessage = error.localizedDescription
@@ -172,6 +179,22 @@ final class GroupDetailViewModel {
             )
             await load()
             successMessage = "Pelunasan berhasil dikonfirmasi."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func rejectSettlement(settlementId: String, reason: String) async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.rejectSettlement(
+                settlementId: settlementId,
+                reason: reason.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            await load()
+            successMessage = "Pengajuan pelunasan ditolak."
             return true
         } catch {
             errorMessage = error.localizedDescription

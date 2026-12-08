@@ -259,6 +259,7 @@ export const settlements = pgTable(
     toWalletId: uuid('to_wallet_id').references(() => wallets.id, { onDelete: 'set null' }),
     status: settlementStatusEnum('status').notNull().default('pending'),
     note: text('note'),
+    rejectionReason: text('rejection_reason'),
     ocrExtractedAmountIdr: bigint('ocr_extracted_amount_idr', { mode: 'number' }),
     ocrRawSnippet: text('ocr_raw_snippet'),
     createdByUserId: uuid('created_by_user_id')

@@ -14,6 +14,7 @@ export const SettlementDtoSchema = z
     toWalletId: UuidSchema.nullable(),
     status: SettlementStatusSchema,
     note: z.string().nullable(),
+    rejectionReason: z.string().nullable(),
     ocrExtractedAmountIdr: PositiveIdrSchema.nullable(),
     ocrRawSnippet: z.string().nullable(),
     createdByUserId: UuidSchema,
@@ -41,6 +42,29 @@ export const ConfirmSettlementSchema = z
     toWalletId: UuidSchema.optional(),
   })
   .openapi('ConfirmSettlementRequest');
+
+export const RejectSettlementSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(3, 'Alasan penolakan minimal 3 karakter.')
+      .max(300),
+  })
+  .openapi('RejectSettlementRequest');
+
+export const GroupSettlementItemSchema = z.object({
+  settlement: SettlementDtoSchema,
+  fromDisplayName: z.string(),
+  toDisplayName: z.string(),
+  viewerRole: z.enum(['creditor', 'debtor', 'observer']),
+});
+
+export const GroupSettlementsResponseSchema = z
+  .object({
+    settlements: z.array(GroupSettlementItemSchema),
+  })
+  .openapi('GroupSettlementsResponse');
 
 export const MatchCandidatesQuerySchema = z.object({
   amountIdr: z.coerce.number().int().positive().max(9_000_000_000_000_000),

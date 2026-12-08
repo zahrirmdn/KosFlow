@@ -20,7 +20,7 @@ Panduan wajib untuk seluruh pengembangan di `ios/KosFlow/`.
 Implementasi acuan: `ios/KosFlow/Core/Security/KeychainManager.swift` & `ios/KosFlow/KosFlow.entitlements`.
 
 - **Wajib simpan JWT di Apple Keychain** (`Security` framework) — **dilarang keras** menyimpan `accessToken` atau `refreshToken` di `UserDefaults`.
-- **Shared Keychain Access Group:** Dikonfigurasi dengan `group.com.kosflow.shared` (`$(AppIdentifierPrefix)group.com.kosflow.shared` di `KosFlow.entitlements`) serta atribut `kSecAttrAccessibleAfterFirstUnlock` agar token dapat dibaca secara aman baik oleh aplikasi utama maupun **App Intents** di background.
+- **Shared Keychain Access Group:** Dikonfigurasi dengan `com.kosflow.shared` (`$(AppIdentifierPrefix)com.kosflow.shared` di `KosFlow.entitlements`, digabungkan dengan `AppIdentifierPrefix` dari `Info.plist`) serta atribut `kSecAttrAccessibleAfterFirstUnlock` agar token dapat dibaca secara aman baik oleh aplikasi utama maupun **App Intents** di background.
 - Fallback non-access-group hanya diizinkan saat `errSecMissingEntitlement` terjadi pada build Simulator lokal tanpa provisioning profile.
 - `UserDefaults` hanya boleh menyimpan preferensi non-sensitif seperti `kosflow_api_base_url`.
 

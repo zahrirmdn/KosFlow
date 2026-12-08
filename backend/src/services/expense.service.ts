@@ -564,6 +564,75 @@ export async function confirmSettlement(input: ConfirmSettlementInput) {
 }
 
 // ============================================================================
+// Atomic Settlement Rejection (REQ-SET-02)
+// ============================================================================
+
+export interface RejectSettlementInput {
+  settlementId: string;
+  actorUserId: string;
+  reason: string;
+}
+
+export async function rejectSettlement(input: RejectSettlementInput) {
+  const trimmedReason = input.reason.trim();
+  if (trimmedReason.length < 3) {
+    throw new AppError(
+      400,
+      'InvalidRejectionReason',
+      'Alasan penolakan minimal 3 karakter.'
+    );
+  }
+
+  return db.transaction(async (tx) => {
+    const [settlement] = await tx
+      .select()
+      .from(settlements)
+      .where(eq(settlements.id, input.settlementId))
+      .for('update')
+      .limit(1);
+
+    if (!settlement) {
+      throw new AppError(404, 'SettlementNotFound', 'Data pelunasan tidak ditemukan.');
+    }
+
+    const [creditorMember] = await tx
+      .select()
+      .from(groupMembers)
+      .where(eq(groupMembers.id, settlement.toMemberId))
+      .limit(1);
+
+    if (!creditorMember || creditorMember.userId !== input.actorUserId) {
+      throw new AppError(
+        403,
+        'NotSettlementCreditor',
+        'Hanya kreditur penerima yang berhak menolak pelunasan ini.'
+      );
+    }
+
+    const now = new Date();
+    const [rejected] = await tx
+      .update(settlements)
+      .set({
+        status: 'rejected',
+        rejectionReason: trimmedReason,
+        updatedAt: now,
+      })
+      .where(and(eq(settlements.id, settlement.id), eq(settlements.status, 'pending')))
+      .returning();
+
+    if (!rejected) {
+      throw new AppError(
+        409,
+        'SettlementAlreadyProcessed',
+        'Pelunasan ini sudah diproses sebelumnya.'
+      );
+    }
+
+    return rejected;
+  });
+}
+
+// ============================================================================
 // Debt Simplification & Group Balances
 // ============================================================================
 
@@ -590,52 +659,47 @@ export interface GroupDebtsResult {
   simplifiedDebts: SimplifiedDebtTransfer[];
 }
 
-export async function getSimplifiedGroupDebts(
-  groupId: string,
-  executor: QueryExecutor = db
-): Promise<GroupDebtsResult> {
-  const members = await executor
-    .select()
-    .from(groupMembers)
-    .where(eq(groupMembers.groupId, groupId));
+export interface DebtMemberInput {
+  id: string;
+  userId: string | null;
+  displayName: string;
+  isGuest: boolean;
+  isActive: boolean;
+}
 
+export interface DebtSplitInput {
+  creditorMemberId: string;
+  debtorMemberId: string;
+  owedAmountIdr: number;
+}
+
+export interface DebtSettlementInput {
+  fromMemberId: string;
+  toMemberId: string;
+  amountIdr: number;
+}
+
+/**
+ * Pure deterministic net-balance & greedy debt-simplification solver.
+ * Guarantees zero-sum balances and minimal transfer edges across members.
+ */
+export function calculateGroupBalancesAndDebts(
+  groupId: string,
+  members: DebtMemberInput[],
+  splits: DebtSplitInput[],
+  confirmedSettlements: DebtSettlementInput[]
+): GroupDebtsResult {
   const netMap = new Map<string, number>();
-  const memberMap = new Map<string, (typeof members)[number]>();
 
   for (const m of members) {
     netMap.set(m.id, 0);
-    memberMap.set(m.id, m);
   }
 
-  // 1. Aggregate all non-self splits in this group
-  const groupSplits = await executor
-    .select({
-      creditorMemberId: expenseSplits.creditorMemberId,
-      debtorMemberId: expenseSplits.debtorMemberId,
-      owedAmountIdr: expenseSplits.owedAmountIdr,
-    })
-    .from(expenseSplits)
-    .where(
-      and(
-        eq(expenseSplits.groupId, groupId),
-        ne(expenseSplits.creditorMemberId, expenseSplits.debtorMemberId)
-      )
-    );
-
-  for (const s of groupSplits) {
+  for (const s of splits) {
+    if (s.creditorMemberId === s.debtorMemberId) continue;
     netMap.set(s.creditorMemberId, (netMap.get(s.creditorMemberId) ?? 0) + s.owedAmountIdr);
     netMap.set(s.debtorMemberId, (netMap.get(s.debtorMemberId) ?? 0) - s.owedAmountIdr);
   }
-
-  // 2. Apply all confirmed settlements in this group
-  const confirmedSettlements = await executor
-    .select({
-      fromMemberId: settlements.fromMemberId,
-      toMemberId: settlements.toMemberId,
-      amountIdr: settlements.amountIdr,
-    })
-    .from(settlements)
-    .where(and(eq(settlements.groupId, groupId), eq(settlements.status, 'confirmed')));
 
   for (const st of confirmedSettlements) {
     netMap.set(st.fromMemberId, (netMap.get(st.fromMemberId) ?? 0) + st.amountIdr);
@@ -651,7 +715,6 @@ export async function getSimplifiedGroupDebts(
     netBalanceIdr: netMap.get(m.id) ?? 0,
   }));
 
-  // 3. Greedy two-pointer debt simplification
   const creditors = memberBalances
     .filter((m) => m.netBalanceIdr > 0)
     .map((m) => ({
@@ -701,6 +764,43 @@ export async function getSimplifiedGroupDebts(
     memberBalances,
     simplifiedDebts,
   };
+}
+
+export async function getSimplifiedGroupDebts(
+  groupId: string,
+  executor: QueryExecutor = db
+): Promise<GroupDebtsResult> {
+  const members = await executor
+    .select()
+    .from(groupMembers)
+    .where(eq(groupMembers.groupId, groupId));
+
+  // 1. Aggregate all non-self splits in this group
+  const groupSplits = await executor
+    .select({
+      creditorMemberId: expenseSplits.creditorMemberId,
+      debtorMemberId: expenseSplits.debtorMemberId,
+      owedAmountIdr: expenseSplits.owedAmountIdr,
+    })
+    .from(expenseSplits)
+    .where(
+      and(
+        eq(expenseSplits.groupId, groupId),
+        ne(expenseSplits.creditorMemberId, expenseSplits.debtorMemberId)
+      )
+    );
+
+  // 2. Apply all confirmed settlements in this group
+  const confirmedSettlements = await executor
+    .select({
+      fromMemberId: settlements.fromMemberId,
+      toMemberId: settlements.toMemberId,
+      amountIdr: settlements.amountIdr,
+    })
+    .from(settlements)
+    .where(and(eq(settlements.groupId, groupId), eq(settlements.status, 'confirmed')));
+
+  return calculateGroupBalancesAndDebts(groupId, members, groupSplits, confirmedSettlements);
 }
 
 // ============================================================================

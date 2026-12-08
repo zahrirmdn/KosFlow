@@ -6,9 +6,9 @@ import Security
 final class KeychainManager: @unchecked Sendable {
     static let shared = KeychainManager()
 
-    /// Replace team prefix in production entitlements if needed; matches
-    /// `KosFlow.entitlements` keychain-access-groups entry.
-    static let sharedAccessGroup = "group.com.kosflow.shared"
+    /// Matches Xcode Signing & Capabilities > Keychain Sharing (`com.kosflow.shared`),
+    /// automatically prefixed at runtime with `$(AppIdentifierPrefix)` from Info.plist.
+    static let sharedAccessGroupSuffix = AppConfig.keychainSharingGroupSuffix
     private static let serviceName = "com.kosflow.auth"
 
     private enum AccountKey: String {
@@ -22,7 +22,7 @@ final class KeychainManager: @unchecked Sendable {
     private let lock = NSLock()
     private let accessGroup: String?
 
-    init(accessGroup: String? = KeychainManager.sharedAccessGroup) {
+    init(accessGroup: String? = AppConfig.resolvedKeychainAccessGroup) {
         self.accessGroup = accessGroup
     }
 

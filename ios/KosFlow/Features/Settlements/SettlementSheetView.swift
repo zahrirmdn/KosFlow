@@ -16,11 +16,45 @@ struct SettlementSheetView: View {
     @State private var ocrRawSnippet: String?
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var pendingCandidates: [MatchCandidateItemDTO] = []
+    @State private var settlementToReject: PendingSettlementTarget?
     @State private var localError: String?
     @State private var isWorking = false
 
+    struct PendingSettlementTarget: Identifiable {
+        let id: String
+        let fromDisplayName: String
+        let toDisplayName: String
+        let amountIdr: Int64
+        let viewerRole: SettlementViewerRole
+    }
+
     private var activeMembers: [MemberBalanceDTO] {
         (viewModel.balances?.memberBalances ?? []).filter(\.isActive)
+    }
+
+    private var displayedPendingSettlements: [PendingSettlementTarget] {
+        if !pendingCandidates.isEmpty {
+            return pendingCandidates.map {
+                PendingSettlementTarget(
+                    id: $0.settlement.id,
+                    fromDisplayName: $0.fromDisplayName,
+                    toDisplayName: $0.toDisplayName,
+                    amountIdr: $0.settlement.amountIdr,
+                    viewerRole: $0.viewerRole
+                )
+            }
+        }
+        return viewModel.settlements
+            .filter { $0.settlement.status == .pending }
+            .map {
+                PendingSettlementTarget(
+                    id: $0.settlement.id,
+                    fromDisplayName: $0.fromDisplayName,
+                    toDisplayName: $0.toDisplayName,
+                    amountIdr: $0.settlement.amountIdr,
+                    viewerRole: $0.viewerRole
+                )
+            }
     }
 
     var body: some View {
@@ -53,16 +87,20 @@ struct SettlementSheetView: View {
                     }
                 }
 
-                // Pending Settlements waiting for confirmation
-                if !pendingCandidates.isEmpty {
-                    Section("Pelunasan Pending Cocok (Konfirmasi Kreditur)") {
-                        ForEach(pendingCandidates) { item in
-                            VStack(alignment: .leading, spacing: 6) {
+                // Pending Settlements waiting for confirmation / rejection
+                if !displayedPendingSettlements.isEmpty {
+                    Section(
+                        pendingCandidates.isEmpty
+                            ? "Pelunasan Pending di Grup"
+                            : "Pelunasan Pending Cocok (Konfirmasi Kreditur)"
+                    ) {
+                        ForEach(displayedPendingSettlements) { item in
+                            VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Text("\(item.fromDisplayName) → \(item.toDisplayName)")
                                         .font(.subheadline.weight(.semibold))
                                     Spacer()
-                                    Text(IDRFormatter.format(item.settlement.amountIdr))
+                                    Text(IDRFormatter.format(item.amountIdr))
                                         .font(.subheadline.bold())
                                 }
 
@@ -74,20 +112,28 @@ struct SettlementSheetView: View {
                                         }
                                     }
 
-                                    Button("Konfirmasi Terima Pelunasan") {
-                                        Task {
-                                            isWorking = true
-                                            let ok = await viewModel.confirmSettlement(
-                                                settlementId: item.settlement.id,
-                                                toWalletId: selectedToWalletId.isEmpty ? nil : selectedToWalletId
-                                            )
-                                            isWorking = false
-                                            if ok { dismiss() }
+                                    HStack(spacing: 10) {
+                                        Button("Konfirmasi") {
+                                            Task {
+                                                isWorking = true
+                                                let ok = await viewModel.confirmSettlement(
+                                                    settlementId: item.id,
+                                                    toWalletId: selectedToWalletId.isEmpty ? nil : selectedToWalletId
+                                                )
+                                                isWorking = false
+                                                if ok { dismiss() }
+                                            }
                                         }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(.teal)
+                                        .disabled(isWorking)
+
+                                        Button("Tolak", role: .destructive) {
+                                            settlementToReject = item
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .disabled(isWorking)
                                     }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(.teal)
-                                    .disabled(isWorking)
                                 } else {
                                     Text("Menunggu konfirmasi dari \(item.toDisplayName)")
                                         .font(.caption)
@@ -160,6 +206,21 @@ struct SettlementSheetView: View {
                 guard let newItem else { return }
                 Task { await processReceiptPhoto(newItem) }
             }
+            .sheet(item: $settlementToReject) { item in
+                RejectSettlementSheet(
+                    fromDisplayName: item.fromDisplayName,
+                    amountIdr: item.amountIdr
+                ) { reason in
+                    let ok = await viewModel.rejectSettlement(
+                        settlementId: item.id,
+                        reason: reason
+                    )
+                    if ok {
+                        pendingCandidates.removeAll { $0.settlement.id == item.id }
+                    }
+                    return ok
+                }
+            }
         }
     }
 
@@ -199,5 +260,56 @@ struct SettlementSheetView: View {
         )
         isWorking = false
         if created != nil { dismiss() }
+    }
+}
+
+struct RejectSettlementSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let fromDisplayName: String
+    let amountIdr: Int64
+    let onSubmit: (String) async -> Bool
+
+    @State private var reason: String = ""
+    @State private var isSubmitting = false
+
+    private var trimmedReason: String {
+        reason.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Detail Pelunasan") {
+                    LabeledContent("Pengirim", value: fromDisplayName)
+                    LabeledContent("Nominal", value: IDRFormatter.format(amountIdr))
+                }
+
+                Section {
+                    TextField("Alasan penolakan (minimal 3 karakter)", text: $reason, axis: .vertical)
+                        .lineLimit(3...5)
+                } header: {
+                    Text("Alasan Penolakan")
+                } footer: {
+                    Text("Penolakan tidak mengubah saldo dompet maupun utang grup; pengirim dapat mengajukan pelunasan ulang.")
+                }
+            }
+            .navigationTitle("Tolak Pelunasan")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Batal") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Tolak", role: .destructive) {
+                        Task {
+                            isSubmitting = true
+                            let ok = await onSubmit(trimmedReason)
+                            isSubmitting = false
+                            if ok { dismiss() }
+                        }
+                    }
+                    .disabled(isSubmitting || trimmedReason.count < 3)
+                }
+            }
+        }
     }
 }

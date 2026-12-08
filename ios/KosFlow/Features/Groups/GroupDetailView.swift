@@ -10,6 +10,7 @@ struct GroupDetailView: View {
     @State private var showSplitSheet = false
     @State private var showSettlementSheet = false
     @State private var showGuestSheet = false
+    @State private var settlementToReject: GroupSettlementItemDTO?
     @State private var paymentAccountInfo: String = "BCA 1234567890 a.n. Bendahara Kos"
     @State private var copiedInvite = false
 
@@ -75,6 +76,95 @@ struct GroupDetailView: View {
                     showGuestSheet = true
                 } label: {
                     Label("Tambah Guest Member", systemImage: "person.badge.plus")
+                }
+            }
+
+            // Pending Settlements (Konfirmasi / Tolak oleh Kreditur)
+            let pendingSettlements = viewModel.settlements.filter { $0.settlement.status == .pending }
+            if !pendingSettlements.isEmpty {
+                Section("Pelunasan Menunggu Konfirmasi") {
+                    ForEach(pendingSettlements) { item in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("\(item.fromDisplayName) → \(item.toDisplayName)")
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Text(IDRFormatter.format(item.settlement.amountIdr))
+                                    .font(.subheadline.bold())
+                            }
+
+                            if let note = item.settlement.note, !note.isEmpty {
+                                Text(note)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            if item.viewerRole == .creditor {
+                                HStack(spacing: 10) {
+                                    Button("Konfirmasi") {
+                                        let defaultWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
+                                        Task {
+                                            _ = await viewModel.confirmSettlement(
+                                                settlementId: item.settlement.id,
+                                                toWalletId: defaultWalletId
+                                            )
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(.teal)
+
+                                    Button("Tolak", role: .destructive) {
+                                        settlementToReject = item
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            } else {
+                                Text("Menunggu konfirmasi dari \(item.toDisplayName)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+
+            // Recent Processed Settlements
+            let processedSettlements = viewModel.settlements.filter { $0.settlement.status != .pending }
+            if !processedSettlements.isEmpty {
+                Section("Riwayat Pelunasan Terbaru") {
+                    ForEach(processedSettlements.prefix(5)) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("\(item.fromDisplayName) → \(item.toDisplayName)")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Text(IDRFormatter.format(item.settlement.amountIdr))
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            HStack(spacing: 6) {
+                                Text(item.settlement.status == .confirmed ? "Terkonfirmasi" : "Ditolak")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(
+                                        (item.settlement.status == .confirmed ? Color.green : Color.red)
+                                            .opacity(0.15)
+                                    )
+                                    .foregroundStyle(
+                                        item.settlement.status == .confirmed ? .green : .red
+                                    )
+                                    .clipShape(Capsule())
+                                if let reason = item.settlement.rejectionReason,
+                                   item.settlement.status == .rejected {
+                                    Text("Alasan: \(reason)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
             }
 
@@ -181,6 +271,17 @@ struct GroupDetailView: View {
         }
         .sheet(isPresented: $showGuestSheet) {
             AddGuestMemberSheet(viewModel: viewModel)
+        }
+        .sheet(item: $settlementToReject) { item in
+            RejectSettlementSheet(
+                fromDisplayName: item.fromDisplayName,
+                amountIdr: item.settlement.amountIdr
+            ) { reason in
+                await viewModel.rejectSettlement(
+                    settlementId: item.settlement.id,
+                    reason: reason
+                )
+            }
         }
     }
 

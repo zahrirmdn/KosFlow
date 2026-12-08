@@ -4,14 +4,16 @@ import { db } from '../db/index.js';
 import { groupMembers, groups, settlements, wallets } from '../db/schema.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import { AppError } from '../services/errors.js';
-import { confirmSettlement } from '../services/expense.service.js';
+import { confirmSettlement, rejectSettlement } from '../services/expense.service.js';
 import { ErrorResponseSchema, UuidSchema } from '../validators/common.validator.js';
 import { GroupIdParamSchema } from '../validators/groups.validator.js';
 import {
   ConfirmSettlementSchema,
   CreateSettlementSchema,
+  GroupSettlementsResponseSchema,
   MatchCandidatesQuerySchema,
   MatchCandidatesResponseSchema,
+  RejectSettlementSchema,
   SettlementDtoSchema,
 } from '../validators/settlements.validator.js';
 
@@ -26,6 +28,7 @@ function serializeSettlement(row: typeof settlements.$inferSelect) {
     toWalletId: row.toWalletId,
     status: row.status,
     note: row.note,
+    rejectionReason: row.rejectionReason,
     ocrExtractedAmountIdr: row.ocrExtractedAmountIdr,
     ocrRawSnippet: row.ocrRawSnippet,
     createdByUserId: row.createdByUserId,
@@ -41,6 +44,95 @@ function serializeSettlement(row: typeof settlements.$inferSelect) {
 
 export const groupSettlementsRoutes = new OpenAPIHono<AppEnv>();
 groupSettlementsRoutes.use('*', requireAuth);
+
+const listGroupSettlementsRoute = createRoute({
+  method: 'get',
+  path: '/{id}/settlements',
+  tags: ['Settlements'],
+  summary: 'Daftar riwayat & pengajuan pelunasan di dalam grup kos',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: GroupIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Daftar pelunasan grup',
+      content: {
+        'application/json': { schema: GroupSettlementsResponseSchema },
+      },
+    },
+    403: {
+      description: 'Bukan anggota grup',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Grup tidak ditemukan',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+groupSettlementsRoutes.openapi(listGroupSettlementsRoute, async (c) => {
+  const userId = c.get('userId');
+  const { id: groupId } = c.req.valid('param');
+
+  const [group] = await db
+    .select({ id: groups.id })
+    .from(groups)
+    .where(and(eq(groups.id, groupId), eq(groups.isArchived, false)))
+    .limit(1);
+
+  if (!group) {
+    throw new AppError(404, 'GroupNotFound', 'Grup tidak ditemukan.');
+  }
+
+  const [callerMember] = await db
+    .select({ id: groupMembers.id })
+    .from(groupMembers)
+    .where(
+      and(
+        eq(groupMembers.groupId, groupId),
+        eq(groupMembers.userId, userId),
+        eq(groupMembers.isActive, true)
+      )
+    )
+    .limit(1);
+
+  if (!callerMember) {
+    throw new AppError(403, 'NotGroupMember', 'Anda bukan anggota aktif dari grup ini.');
+  }
+
+  const [rows, members] = await Promise.all([
+    db
+      .select()
+      .from(settlements)
+      .where(eq(settlements.groupId, groupId))
+      .orderBy(desc(settlements.createdAt)),
+    db
+      .select({ id: groupMembers.id, displayName: groupMembers.displayName })
+      .from(groupMembers)
+      .where(eq(groupMembers.groupId, groupId)),
+  ]);
+
+  const memberNameMap = new Map(members.map((m) => [m.id, m.displayName]));
+
+  return c.json(
+    {
+      settlements: rows.map((st) => ({
+        settlement: serializeSettlement(st),
+        fromDisplayName: memberNameMap.get(st.fromMemberId) ?? 'Anggota',
+        toDisplayName: memberNameMap.get(st.toMemberId) ?? 'Anggota',
+        viewerRole:
+          st.toMemberId === callerMember.id
+            ? ('creditor' as const)
+            : st.fromMemberId === callerMember.id
+              ? ('debtor' as const)
+              : ('observer' as const),
+      })),
+    },
+    200
+  );
+});
 
 const createGroupSettlementRoute = createRoute({
   method: 'post',
@@ -261,6 +353,63 @@ settlementsRoutes.openapi(confirmSettlementRoute, async (c) => {
     },
     200
   );
+});
+
+const rejectSettlementRoute = createRoute({
+  method: 'patch',
+  path: '/{id}/reject',
+  tags: ['Settlements'],
+  summary: 'Tolak pengajuan pelunasan oleh kreditur dengan alasan penolakan (REQ-SET-02)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({ id: UuidSchema }),
+    body: {
+      required: true,
+      content: {
+        'application/json': { schema: RejectSettlementSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Pelunasan ditolak oleh kreditur',
+      content: {
+        'application/json': {
+          schema: z.object({ settlement: SettlementDtoSchema }),
+        },
+      },
+    },
+    400: {
+      description: 'Alasan penolakan tidak valid',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Bukan kreditur sah',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Pelunasan tidak ditemukan',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Pelunasan sudah diproses sebelumnya',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+settlementsRoutes.openapi(rejectSettlementRoute, async (c) => {
+  const userId = c.get('userId');
+  const { id: settlementId } = c.req.valid('param');
+  const { reason } = c.req.valid('json');
+
+  const rejected = await rejectSettlement({
+    settlementId,
+    actorUserId: userId,
+    reason,
+  });
+
+  return c.json({ settlement: serializeSettlement(rejected) }, 200);
 });
 
 const matchCandidatesRoute = createRoute({

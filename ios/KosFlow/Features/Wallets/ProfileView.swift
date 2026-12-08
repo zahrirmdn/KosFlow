@@ -54,7 +54,7 @@ struct ProfileView: View {
                 } header: {
                     Text("Koneksi Backend")
                 } footer: {
-                    Text("Gunakan http://localhost:3000 untuk Simulator atau alamat LAN/HTTPS backend Hono Anda.")
+                    Text("Default produksi: \(AppConfig.apiBaseURL). Dapat diganti ke http://localhost:3000/api/v1 untuk pengujian lokal.")
                 }
 
                 Section("Apple Shortcuts & Siri") {

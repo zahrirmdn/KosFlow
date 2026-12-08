@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		81D69E4D9F33159BFB83CCB6 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E8060F7F18FD4763F0B2714 /* AppConfig.swift */; };
 		867E6D26BE5EC1BBD37F2794 /* KosFlowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A46F59040EBB213DB29541 /* KosFlowApp.swift */; };
 		F40B01E8E1EB903661283AD0 /* SessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1604007E35185106861AB05 /* SessionViewModel.swift */; };
 		F03B9B20F601615CC4EFFA0C /* APIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65149EDC49FEAEC29A260D70 /* APIModels.swift */; };
@@ -32,6 +33,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		3E8060F7F18FD4763F0B2714 /* AppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppConfig.swift"; sourceTree = "<group>"; };
 		30A46F59040EBB213DB29541 /* KosFlowApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowApp.swift"; sourceTree = "<group>"; };
 		E1604007E35185106861AB05 /* SessionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionViewModel.swift"; sourceTree = "<group>"; };
 		65149EDC49FEAEC29A260D70 /* APIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "APIModels.swift"; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 		D1D0524B025E57AFFF263442 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				3E8060F7F18FD4763F0B2714 /* AppConfig.swift */,
 				D4379ECE4FF76C8B7F3FE3E2 /* Info.plist */,
 				30A46F59040EBB213DB29541 /* KosFlowApp.swift */,
 				E1604007E35185106861AB05 /* SessionViewModel.swift */,
@@ -276,6 +279,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				81D69E4D9F33159BFB83CCB6 /* AppConfig.swift in Sources */,
 				867E6D26BE5EC1BBD37F2794 /* KosFlowApp.swift in Sources */,
 				F40B01E8E1EB903661283AD0 /* SessionViewModel.swift in Sources */,
 				F03B9B20F601615CC4EFFA0C /* APIModels.swift in Sources */,

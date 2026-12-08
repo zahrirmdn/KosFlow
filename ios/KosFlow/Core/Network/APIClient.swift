@@ -29,7 +29,7 @@ enum APIClientError: LocalizedError, Sendable {
 final class APIClient: Sendable {
     static let shared = APIClient()
     static let baseURLDefaultsKey = "kosflow_api_base_url"
-    static let defaultBaseURLString = "http://localhost:3000"
+    static let defaultBaseURLString = AppConfig.apiBaseURL
 
     private let session: URLSession
     private let keychain: KeychainManager
@@ -45,15 +45,28 @@ final class APIClient: Sendable {
     }
 
     var baseURLString: String {
-        UserDefaults.standard.string(forKey: Self.baseURLDefaultsKey) ?? Self.defaultBaseURLString
+        let stored = UserDefaults.standard.string(forKey: Self.baseURLDefaultsKey)
+        return Self.normalizeApiBaseURL(stored ?? Self.defaultBaseURLString)
     }
 
     func updateBaseURL(_ rawValue: String) {
-        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if !trimmed.isEmpty {
-            UserDefaults.standard.set(trimmed, forKey: Self.baseURLDefaultsKey)
+        let normalized = Self.normalizeApiBaseURL(rawValue)
+        if !normalized.isEmpty {
+            UserDefaults.standard.set(normalized, forKey: Self.baseURLDefaultsKey)
         }
+    }
+
+    static func normalizeApiBaseURL(_ rawValue: String) -> String {
+        var trimmed = rawValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if trimmed.isEmpty {
+            return defaultBaseURLString
+        }
+        if !trimmed.hasSuffix("/api/v1") {
+            trimmed += "/api/v1"
+        }
+        return trimmed
     }
 
     // MARK: - Auth Endpoints
@@ -62,7 +75,7 @@ final class APIClient: Sendable {
         let payload = RegisterRequest(name: name, email: email, password: password)
         return try await request(
             method: "POST",
-            path: "/api/v1/auth/register",
+            path: "/auth/register",
             body: payload,
             requiresAuth: false
         )
@@ -72,7 +85,7 @@ final class APIClient: Sendable {
         let payload = LoginRequest(email: email, password: password)
         return try await request(
             method: "POST",
-            path: "/api/v1/auth/login",
+            path: "/auth/login",
             body: payload,
             requiresAuth: false
         )
@@ -90,7 +103,7 @@ final class APIClient: Sendable {
         )
         return try await request(
             method: "POST",
-            path: "/api/v1/auth/apple",
+            path: "/auth/apple",
             body: payload,
             requiresAuth: false
         )
@@ -101,7 +114,7 @@ final class APIClient: Sendable {
     func fetchWallets() async throws -> [WalletDTO] {
         let response: WalletsResponse = try await request(
             method: "GET",
-            path: "/api/v1/wallets"
+            path: "/wallets"
         )
         return response.wallets
     }
@@ -109,7 +122,7 @@ final class APIClient: Sendable {
     func createWallet(_ payload: CreateWalletRequest) async throws -> WalletDTO {
         let response: WalletResponse = try await request(
             method: "POST",
-            path: "/api/v1/wallets",
+            path: "/wallets",
             body: payload
         )
         return response.wallet
@@ -118,7 +131,7 @@ final class APIClient: Sendable {
     func updateWallet(id: String, payload: UpdateWalletRequest) async throws -> WalletDTO {
         let response: WalletResponse = try await request(
             method: "PATCH",
-            path: "/api/v1/wallets/\(id)",
+            path: "/wallets/\(id)",
             body: payload
         )
         return response.wallet
@@ -139,7 +152,7 @@ final class APIClient: Sendable {
 
         let response: TransactionsResponse = try await request(
             method: "GET",
-            path: "/api/v1/transactions",
+            path: "/transactions",
             queryItems: queryItems
         )
         return response.transactions
@@ -148,7 +161,7 @@ final class APIClient: Sendable {
     func createTransaction(_ payload: CreateTransactionRequest) async throws -> CreateTransactionResponse {
         try await request(
             method: "POST",
-            path: "/api/v1/transactions",
+            path: "/transactions",
             body: payload,
             idempotencyKey: payload.idempotencyKey ?? UUID().uuidString
         )
@@ -161,7 +174,7 @@ final class APIClient: Sendable {
         }
         return try await request(
             method: "GET",
-            path: "/api/v1/dashboard/summary",
+            path: "/dashboard/summary",
             queryItems: queryItems
         )
     }
@@ -171,7 +184,7 @@ final class APIClient: Sendable {
     func fetchGroups() async throws -> [GroupDTO] {
         let response: GroupsResponse = try await request(
             method: "GET",
-            path: "/api/v1/groups"
+            path: "/groups"
         )
         return response.groups
     }
@@ -183,7 +196,7 @@ final class APIClient: Sendable {
     ) async throws -> GroupMembershipResponse {
         try await request(
             method: "POST",
-            path: "/api/v1/groups",
+            path: "/groups",
             body: CreateGroupRequest(name: name, description: description, displayName: displayName)
         )
     }
@@ -191,7 +204,7 @@ final class APIClient: Sendable {
     func joinGroup(inviteCode: String, displayName: String?) async throws -> GroupMembershipResponse {
         try await request(
             method: "POST",
-            path: "/api/v1/groups/join",
+            path: "/groups/join",
             body: JoinGroupRequest(inviteCode: inviteCode.uppercased(), displayName: displayName)
         )
     }
@@ -199,14 +212,14 @@ final class APIClient: Sendable {
     func fetchGroupBalances(groupId: String) async throws -> GroupBalancesResponse {
         try await request(
             method: "GET",
-            path: "/api/v1/groups/\(groupId)/balances"
+            path: "/groups/\(groupId)/balances"
         )
     }
 
     func leaveGroup(groupId: String) async throws -> GroupMemberDTO {
         let response: MembershipResponse = try await request(
             method: "POST",
-            path: "/api/v1/groups/\(groupId)/leave",
+            path: "/groups/\(groupId)/leave",
             body: EmptyBody()
         )
         return response.membership
@@ -215,7 +228,7 @@ final class APIClient: Sendable {
     func addGuestMember(groupId: String, displayName: String) async throws -> GroupMemberDTO {
         let response: MembershipResponse = try await request(
             method: "POST",
-            path: "/api/v1/groups/\(groupId)/guests",
+            path: "/groups/\(groupId)/guests",
             body: AddGuestMemberRequest(displayName: displayName)
         )
         return response.membership
@@ -223,13 +236,21 @@ final class APIClient: Sendable {
 
     // MARK: - Settlements Endpoints
 
+    func fetchGroupSettlements(groupId: String) async throws -> [GroupSettlementItemDTO] {
+        let response: GroupSettlementsResponse = try await request(
+            method: "GET",
+            path: "/groups/\(groupId)/settlements"
+        )
+        return response.settlements
+    }
+
     func createSettlement(
         groupId: String,
         payload: CreateSettlementRequest
     ) async throws -> SettlementDTO {
         let response: SettlementResponse = try await request(
             method: "POST",
-            path: "/api/v1/groups/\(groupId)/settlements",
+            path: "/groups/\(groupId)/settlements",
             body: payload
         )
         return response.settlement
@@ -241,9 +262,21 @@ final class APIClient: Sendable {
     ) async throws -> ConfirmSettlementResponse {
         try await request(
             method: "PATCH",
-            path: "/api/v1/settlements/\(settlementId)/confirm",
+            path: "/settlements/\(settlementId)/confirm",
             body: ConfirmSettlementRequest(toWalletId: toWalletId)
         )
+    }
+
+    func rejectSettlement(
+        settlementId: String,
+        reason: String
+    ) async throws -> SettlementDTO {
+        let response: SettlementResponse = try await request(
+            method: "PATCH",
+            path: "/settlements/\(settlementId)/reject",
+            body: RejectSettlementRequest(reason: reason)
+        )
+        return response.settlement
     }
 
     func matchSettlementCandidates(
@@ -252,7 +285,7 @@ final class APIClient: Sendable {
     ) async throws -> MatchCandidatesResponse {
         try await request(
             method: "GET",
-            path: "/api/v1/settlements/match-candidates",
+            path: "/settlements/match-candidates",
             queryItems: [
                 URLQueryItem(name: "amountIdr", value: String(amountIdr)),
                 URLQueryItem(name: "toleranceIdr", value: String(toleranceIdr)),

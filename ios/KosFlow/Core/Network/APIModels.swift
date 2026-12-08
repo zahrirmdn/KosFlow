@@ -334,6 +334,7 @@ struct SettlementDTO: Codable, Sendable, Identifiable, Hashable {
     let toWalletId: String?
     let status: SettlementStatus
     let note: String?
+    let rejectionReason: String?
     let ocrExtractedAmountIdr: Int64?
     let ocrRawSnippet: String?
     let createdByUserId: String
@@ -361,6 +362,10 @@ struct ConfirmSettlementRequest: Codable, Sendable {
     let toWalletId: String?
 }
 
+struct RejectSettlementRequest: Codable, Sendable {
+    let reason: String
+}
+
 struct AllocatedSplitDTO: Codable, Sendable, Identifiable {
     var id: String { splitId }
     let splitId: String
@@ -377,6 +382,19 @@ struct ConfirmSettlementResponse: Codable, Sendable {
 enum SettlementViewerRole: String, Codable, Sendable {
     case creditor
     case debtor
+    case observer
+}
+
+struct GroupSettlementItemDTO: Codable, Sendable, Identifiable {
+    var id: String { settlement.id }
+    let settlement: SettlementDTO
+    let fromDisplayName: String
+    let toDisplayName: String
+    let viewerRole: SettlementViewerRole
+}
+
+struct GroupSettlementsResponse: Codable, Sendable {
+    let settlements: [GroupSettlementItemDTO]
 }
 
 struct MatchCandidateItemDTO: Codable, Sendable, Identifiable {

@@ -59,8 +59,6 @@ Status kode standar:
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/transactions` | Bearer JWT (Owner) | Riwayat transaksi user (filter `type`, `walletId`, `groupId`, `limit`, `offset`) |
 | `POST` | `/api/v1/transactions` | Bearer JWT (Owner) | Catat `income`, `expense`, `transfer`, `group_split`, atau transaksi Apple Shortcut |
-| `GET` | `/api/v1/transactions/export` | Bearer JWT (Owner) | Ekspor CSV (`?month=YYYY-MM`, `text/csv; charset=utf-8`, sanitasi formula CSV) |
-| `POST` | `/api/v1/transactions/import` | Bearer JWT (Owner) | Impor batch transaksi CSV tervalidasi (maks 500 baris per batch, atomik) |
 | `GET` | `/api/v1/dashboard/summary` | Bearer JWT (Owner) | Ringkasan siklus gajian (`?month=YYYY-MM`): total saldo dompet, pemasukan, beban pribadi (`personalShareIdr`), cashflow bersih, total piutang, total utang |
 
 ### D. Groups (`backend/src/routes/groups.routes.ts`)
@@ -225,11 +223,9 @@ Status kode standar:
 - **Request `POST /api/v1/goals/:id/contribute`:** `{ amountIdr, walletId?: "<uuid>" | null, note?: "..." }` (menyertakan header `Idempotency-Key: <uuid>`).
 - **Response `POST 201` (atau `200` jika `idempotentReplay: true`):** `{ goal, contribution, transaction, walletBalanceIdr, idempotentReplay }`.
 
-### 3.5 Endpoint v2.0 (`auth/me`, `auth/account`, `transactions/export|import`, `uploads/presign`)
+### 3.5 Endpoint v2.0 (`auth/me`, `auth/account`, `uploads/presign`)
 - **`PATCH /api/v1/auth/me`**: `{ displayName?, paymentAccountInfo?, paydayDay? }` (`paydayDay` `1..28`) → `{ user }`.
 - **`DELETE /api/v1/auth/account`**: Mengembalikan `200 { deleted: true }` jika semua grup lunas (`Rp0`), atau `409` `{ error: "UnsettledGroupBalance", message: "...", unsettledGroups: [...] }`.
-- **`GET /api/v1/transactions/export?month=YYYY-MM`**: Header `Content-Type: text/csv; charset=utf-8`, kolom `date,type,category,wallet,total_amount_idr,personal_share_idr,note`.
-- **`POST /api/v1/transactions/import`**: `{ items: [{ occurredAt, type: "income"|"expense", walletId, categoryId?, amountIdr, note? }] }` (1..500 baris) → `{ importedCount, transactions }`.
 - **`POST /api/v1/uploads/presign`**: `{ contentType, sizeBytes, filename? }` (`<= 512000` bytes) → `{ uploadUrl, objectKey, publicUrl?, expiresInSeconds }` atau `503 StorageNotConfigured` bila `R2_*` belum dikonfigurasi.
 
 ### 3.6 Endpoint v2.1 (Itemized Split Receipts & `GET /api/v1/transactions/:id`)

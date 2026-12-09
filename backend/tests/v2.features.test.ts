@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatTransactionsCsv, sanitizeCsvCell } from '../src/lib/csv.js';
 import {
   getBillingCycleRange,
   resolveCurrentCycleMonthKey,
@@ -38,37 +37,6 @@ describe('Fase 3 (v2.0) Custom Payday Cycle Range', () => {
 
     const onPayday = new Date('2026-12-25T08:00:00+07:00');
     assert.equal(resolveCurrentCycleMonthKey(25, onPayday), '2026-12');
-  });
-});
-
-describe('Fase 3 (v2.0) CSV Sanitization & Export', () => {
-  it('neutralizes spreadsheet formula prefixes (=, +, -, @, tab, CR)', () => {
-    assert.equal(sanitizeCsvCell('=CMD("calc")'), `"'=CMD(""calc"")"`);
-    assert.equal(sanitizeCsvCell('+1000'), `'+1000`);
-    assert.equal(sanitizeCsvCell('-500'), `'-500`);
-    assert.equal(sanitizeCsvCell('@SUM(A1:A2)'), `'@SUM(A1:A2)`);
-    assert.equal(sanitizeCsvCell('Makan, Siang'), '"Makan, Siang"');
-  });
-
-  it('formats transaction rows with expected header and safe cells', () => {
-    const csv = formatTransactionsCsv([
-      {
-        date: '2026-12-09',
-        type: 'expense',
-        category: 'Makan & Minum',
-        wallet: 'BCA Utama',
-        totalAmountIdr: 45000,
-        personalShareIdr: 22500,
-        note: '=1+1',
-      },
-    ]);
-
-    const lines = csv.split('\n');
-    assert.equal(lines[0], 'date,type,category,wallet,total_amount_idr,personal_share_idr,note');
-    assert.equal(
-      lines[1],
-      "2026-12-09,expense,Makan & Minum,BCA Utama,45000,22500,'=1+1"
-    );
   });
 });
 

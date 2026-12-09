@@ -83,15 +83,14 @@ Implementasi acuan: `ios/KosFlow/Intents/` & `ios/KosFlow/Core/OCR/TransferOCRPa
   - `GoalDetailView`: ringkasan progres nominal (`Rp terkumpul / Rp target`), badge *Reward*, CTA **Setor Dana**, checklist langkah interaktif (`goal_steps` dengan haptic toggle + tambah/hapus), dan riwayat setoran terbaru.
   - `GoalFormSheet` & `ContributeGoalSheet` dibangun dengan `KosFlowSheetScaffold`, `KosFlowHeroAmountCard`, dan `KosFlowWalletChipSelector` (tanpa `Form {}` standar iOS).
 
-## 7. Cache Offline `SwiftData`, Portabilitas CSV, Upload R2, Hapus Akun & Biometric Lock (v2.0)
+## 7. Cache Offline `SwiftData`, Upload R2, Hapus Akun & Biometric Lock (v2.0)
 
 - **Offline Read Cache (`OfflineCacheStore.swift`)**:
   - Menggunakan `SwiftData` (`@Model CachedSnapshot`) untuk menyimpan snapshot JSON terakhir per kunci (`dashboard`, `wallets`, `transactions`, `budgets:<month>`, `bills:<month>`, `goals:<month>`).
   - Saat layar dibuka, ViewModel memuat cache lokal lebih dulu agar UI tampil `< 1 detik`, lalu menyegarkan dari API di background.
   - Jika jaringan gagal sementara cache tersedia, layar tetap menampilkan data terakhir disertai banner halus `"Mode Offline — Menampilkan data terakhir"`.
-- **Pengaturan Profil & Portabilitas Data (`ProfileView.swift`)**:
+- **Pengaturan Profil (`ProfileView.swift`)**:
   - **Tanggal Awal Siklus Anggaran (Gajian):** Picker `1..28` yang tersinkron ke `PATCH /api/v1/auth/me` (`paydayDay`) dan memicu refresh Beranda/Anggaran.
-  - **Ekspor & Impor CSV:** Ekspor mengunduh CSV via `GET /api/v1/transactions/export` dan membagikan lewat `ShareLink`/Share Sheet; Impor membaca CSV via `fileImporter`, menampilkan `CSVImportPreviewSheet` (`KosFlowSheetScaffold`), lalu mengirim batch ke `POST /api/v1/transactions/import`.
   - **Kunci Biometrik (`BiometricLockManager.swift`):** Memakai `LocalAuthentication` (`LAContext`) + `NSFaceIDUsageDescription` di `Info.plist`; mengunci tampilan saat app kembali dari background bila aktif.
   - **Hapus Akun (`DeleteAccountSheet`):** Konfirmasi 2-langkah memanggil `DELETE /api/v1/auth/account`, menampilkan rincian grup jika server menolak (`409`), atau membersihkan `KeychainManager` dan `OfflineCacheStore` saat sukses.
 - **Kompresi & Upload Bukti (`ImageUploadService.swift`):**

@@ -100,3 +100,20 @@ Di mana `cashflowNetSejak(start)` menjumlahkan seluruh mutasi riil sejak `start`
 - Berjalan dalam `db.transaction` dengan row lock `.for('update')` pada `recurring_bills` dan `wallets`.
 - Mencegah pembayaran ganda pada `month_key` yang sama via pengecekan awal + `uniqueIndex (recurring_bill_id, month_key)` pada tabel `bill_payments` (`409 BillAlreadyPaid`).
 - Memotong `wallets.balance_idr` sebesar `paidAmountIdr`, mencatat baris `transactions` (`type: 'expense'`, `categoryId: bill.categoryId`, `personalShareIdr: paidAmountIdr`), dan menyimpan `bill_payments` secara atomik.
+
+## 7. Aturan Setoran Target Tabungan & Investasi (v1.3)
+
+### 7.1 Transaksi ACID Setoran Dana (`contributeToGoal`)
+Setiap setoran dana (`POST /api/v1/goals/:id/contribute`) wajib berjalan di dalam `db.transaction` dengan row lock `.for('update')` pada `financial_goals` (dan `wallets` jika `walletId` diisi):
+1. **Idempotency (`Idempotency-Key`)**: Cek `goal_contributions` berdasarkan `(userId, idempotencyKey)`; jika sudah pernah diproses, kembalikan payload existing dengan `idempotentReplay: true` tanpa memotong saldo maupun menambah `currentAmountIdr` lagi.
+2. **Pemotongan Dompet & Pencatatan Pos `savings`**:
+   - Jika `walletId` dipilih: kunci baris dompet aktif milik user, kurangi `wallets.balance_idr` sebesar `amountIdr`, lalu buat baris `transactions` bertipe `'expense'` dengan `categoryId` kategori pos `'savings'` (`totalAmountIdr = amountIdr`, `personalShareIdr = amountIdr`).
+   - Jika `walletId` kosong (`null`): `transactionId = null` (hanya mencatat progres setoran target tanpa memotong dompet di aplikasi).
+3. **Update Akumulasi & Auto-Complete**:
+   - Tambahkan `financial_goals.current_amount_idr += amountIdr` dalam integer `BIGINT`.
+   - Jika `status === 'not_started'`, ubah otomatis ke `'in_progress'`.
+   - Jika `target_amount_idr > 0` dan `current_amount_idr >= target_amount_idr`, ubah status otomatis ke `'completed'`.
+4. **Ringkasan Savings & Investment Tracker (`GET /api/v1/goals?month=YYYY-MM`)**:
+   - `monthlySavingTargetIdr`: jumlah `category_budgets.expected_amount_idr` pada kategori ber-`bucket = 'savings'` di bulan tersebut.
+   - `monthlySavingActualIdr`: jumlah `goal_contributions.amount_idr` pada rentang bulan WIB `YYYY-MM` (serta realisasi pos `savings` pada `budgets`).
+   - `totalAccumulatedIdr`: jumlah `financial_goals.current_amount_idr` seluruh target milik user (kecuali status tidak aktif bila ada; mencakup semua `financial_goals` aktif milik user).

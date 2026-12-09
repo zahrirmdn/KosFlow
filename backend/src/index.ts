@@ -8,6 +8,7 @@ import { authRoutes } from './routes/auth.routes.js';
 import { analyticsRoutes } from './routes/analytics.routes.js';
 import { billsRoutes } from './routes/bills.routes.js';
 import { budgetsRoutes } from './routes/budgets.routes.js';
+import { goalsRoutes } from './routes/goals.routes.js';
 import { groupsRoutes } from './routes/groups.routes.js';
 import { groupSettlementsRoutes, settlementsRoutes } from './routes/settlements.routes.js';
 import { dashboardRoutes, transactionsRoutes } from './routes/transactions.routes.js';
@@ -86,6 +87,7 @@ openApiApp.route('/api/v1/settlements', settlementsRoutes);
 openApiApp.route('/api/v1/budgets', budgetsRoutes);
 openApiApp.route('/api/v1/bills', billsRoutes);
 openApiApp.route('/api/v1/analytics', analyticsRoutes);
+openApiApp.route('/api/v1/goals', goalsRoutes);
 
 // OpenAPI security scheme & documentation endpoints
 openApiApp.openAPIRegistry.registerComponent('securitySchemes', 'BearerAuth', {

@@ -97,6 +97,18 @@ Status kode standar:
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/analytics/monthly` | Bearer JWT (Owner) | Daftar *Top Spending Categories* bulan `?month=YYYY-MM` terurut dari `totalIdr` terbesar (berbasis `personalShareIdr`) beserta `percentageBps` (`0–10000`) |
 
+### I. Savings & Financial Goal Tracker (`backend/src/routes/goals.routes.ts`)
+| Method | Endpoint | Auth | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/goals` | Bearer JWT (Owner) | Ringkasan Savings & Investment bulan `?month=YYYY-MM` serta daftar `financial_goals` beserta `steps` dan `contributions` terbaru |
+| `POST` | `/api/v1/goals` | Bearer JWT (Owner) | Buat target keuangan/hidup baru (mendukung `steps` awal sekaligus) |
+| `PATCH` | `/api/v1/goals/:id` | Bearer JWT (Owner) | Perbarui detail target (`areaOfLife`, `title`, `targetAmountIdr`, `reward`, `status`, `deadlineDate`, `walletId`) |
+| `DELETE` | `/api/v1/goals/:id` | Bearer JWT (Owner) | Hapus target milik user (cascade `steps` & `contributions`) |
+| `POST` | `/api/v1/goals/:id/steps` | Bearer JWT (Owner) | Tambah langkah checklist pada target |
+| `PATCH` | `/api/v1/goals/:id/steps/:stepId` | Bearer JWT (Owner) | Toggle `isCompleted`, edit `title`, atau ubah `sortOrder` langkah |
+| `DELETE` | `/api/v1/goals/:id/steps/:stepId` | Bearer JWT (Owner) | Hapus langkah checklist |
+| `POST` | `/api/v1/goals/:id/contribute` | Bearer JWT (Owner) | Setor dana atomik (`Idempotency-Key`), opsional potong dompet + catat transaksi pos `savings`, tambah `currentAmountIdr`, auto-complete |
+
 ## 3. Kontrak Detail Endpoint v1.2
 
 ### 3.1 `GET /api/v1/budgets?month=YYYY-MM` & `PUT /api/v1/budgets`
@@ -170,6 +182,38 @@ Status kode standar:
 }
 ```
 - Catatan: `percentageBps` menggunakan basis point integer (`4483` = `44,83%`) sehingga seluruh kalkulasi backend tetap bebas floating-point.
+
+### 3.4 `GET /api/v1/goals?month=YYYY-MM` & `POST /api/v1/goals/:id/contribute`
+- **Response `GET 200`:**
+```json
+{
+  "month": "2026-12",
+  "summary": {
+    "monthlySavingTargetIdr": 500000,
+    "monthlySavingActualIdr": 250000,
+    "totalAccumulatedIdr": 1750000,
+    "activeGoalsCount": 2,
+    "completedGoalsCount": 1
+  },
+  "goals": [
+    {
+      "id": "...",
+      "areaOfLife": "Keuangan",
+      "title": "Dana Darurat Kos 3 Bulan",
+      "targetAmountIdr": 3000000,
+      "currentAmountIdr": 1500000,
+      "reward": "Makan enak akhir bulan",
+      "status": "in_progress",
+      "deadlineDate": "2027-06-01T00:00:00.000Z",
+      "walletId": "...",
+      "steps": [],
+      "contributions": []
+    }
+  ]
+}
+```
+- **Request `POST /api/v1/goals/:id/contribute`:** `{ amountIdr, walletId?: "<uuid>" | null, note?: "..." }` (menyertakan header `Idempotency-Key: <uuid>`).
+- **Response `POST 201` (atau `200` jika `idempotentReplay: true`):** `{ goal, contribution, transaction, walletBalanceIdr, idempotentReplay }`.
 
 ## 4. Kontrak Khusus Apple Shortcuts
 

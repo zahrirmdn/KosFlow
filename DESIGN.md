@@ -130,6 +130,10 @@ Dokumen ini menjadi acuan visual dan interaksi tunggal bagi pengembangan antarmu
    * Pemilih bulan (`YYYY-MM`), kartu **Ringkasan Arus Kas 5-Bucket** (Rollover Saldo Awal + 5 bucket *Expected vs Actual* dengan `StripedProgressBar`), sheet atur target anggaran per kategori (`EditCategoryBudgetSheet`), serta seksi **Pengeluaran Terbesar (Top Spending Categories)** berbasis `personalShareIdr` dan proporsi persentase.
 2. **Tagihan & Cicilan (`BillsTrackerView`)**:
    * Daftar tagihan rutin (`Tagihan` & `Hutang/Cicilan`) dengan badge tanggal jatuh tempo, pill status (`Lunas` biru, `Belum Lunas` netral, `Terlambat` merah), aksi 1-tap **Bayar** (`PayBillSheet`), dan sheet tambah/edit tagihan (`RecurringBillFormSheet`).
+3. **Tabungan & Target (`GoalsTrackerView` & `GoalDetailView`)** — diakses dari tab **Dompet** dan seksi Tabungan di `BudgetAnalyticsView`:
+   * Kartu **Akumulasi Tabungan & Investasi** (`.kosFlowCard(radius: 26)`) dengan total terkumpul dan `StripedProgressBar` alokasi pos `savings` bulan ini.
+   * Filter chip Area Kehidupan (`Semua`, `Keuangan`, `Karier`, `Gaya Hidup`, `Pendidikan`, `Kesehatan`) atau Status, kartu target (`20pt`) dengan sisa hari deadline & tombol **Setor Dana**.
+   * Di `GoalDetailView`: progres nominal, badge *Reward*, checklist langkah interaktif, riwayat setoran, serta modal `GoalFormSheet` & `ContributeGoalSheet` berbasis `KosFlowSheetScaffold`.
 
 ## 5. Aturan Interaksi & Aksesibilitas
 

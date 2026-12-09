@@ -73,3 +73,12 @@ Implementasi acuan: `ios/KosFlow/Intents/` & `ios/KosFlow/Core/OCR/TransferOCRPa
   - Menggunakan `UNUserNotificationCenter` (`UserNotifications` framework).
   - Menjadwalkan pengingat lokal pada **H-1** (`dueDay - 1` atau tanggal terakhir bulan sebelumnya jika `dueDay == 1`, diselesaikan secara deterministik terhadap kalender lokal) pukul **09:00** waktu lokal untuk setiap `recurring_bills` aktif yang statusnya belum `paid` pada bulan berjalan (`kosflow-bill-<billId>-<monthKey>`).
   - Begitu tagihan berstatus `paid` (atau dihapus/dinonaktifkan), pengingat untuk `(billId, monthKey)` tersebut otomatis dibatalkan (`removePendingNotificationRequests`).
+
+## 6. Tabungan, Investasi & Financial Goal Tracker (v1.3)
+
+- **Akses Navigasi (tetap 4 tab):**
+  - Kartu akses cepat **Tabungan & Target** di tab **Dompet** (`WalletsView.swift`) dan tautan langsung dari pos Tabungan di `BudgetAnalyticsView.swift` membuka `GoalsTrackerView`.
+- **Alur Layar & Sheet:**
+  - `GoalsTrackerView`: ringkasan akumulasi tabungan & progres alokasi `savings` bulan ini (`StripedProgressBar`), filter chip Area Kehidupan/Status, kartu target dengan sisa hari ke deadline dan aksi cepat **Setor Dana**.
+  - `GoalDetailView`: ringkasan progres nominal (`Rp terkumpul / Rp target`), badge *Reward*, CTA **Setor Dana**, checklist langkah interaktif (`goal_steps` dengan haptic toggle + tambah/hapus), dan riwayat setoran terbaru.
+  - `GoalFormSheet` & `ContributeGoalSheet` dibangun dengan `KosFlowSheetScaffold`, `KosFlowHeroAmountCard`, dan `KosFlowWalletChipSelector` (tanpa `Form {}` standar iOS).

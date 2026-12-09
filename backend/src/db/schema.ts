@@ -32,6 +32,13 @@ export const categoryBucketEnum = pgEnum('category_bucket', [
 
 export const recurringBillTypeEnum = pgEnum('recurring_bill_type', ['bill', 'debt']);
 
+export const goalStatusEnum = pgEnum('goal_status', [
+  'not_started',
+  'in_progress',
+  'completed',
+  'paused',
+]);
+
 export const groupMemberRoleEnum = pgEnum('group_member_role', ['admin', 'member']);
 
 export const transactionTypeEnum = pgEnum('transaction_type', [
@@ -382,6 +389,85 @@ export const billPayments = pgTable(
 );
 
 // ============================================================================
+// 12. financial_goals (Savings & Financial Goal Tracker v1.3)
+// ============================================================================
+
+export const financialGoals = pgTable(
+  'financial_goals',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    areaOfLife: text('area_of_life').notNull().default('Keuangan'),
+    title: text('title').notNull(),
+    targetAmountIdr: bigint('target_amount_idr', { mode: 'number' }).notNull().default(0),
+    currentAmountIdr: bigint('current_amount_idr', { mode: 'number' }).notNull().default(0),
+    reward: text('reward'),
+    status: goalStatusEnum('status').notNull().default('not_started'),
+    deadlineDate: timestamp('deadline_date', { withTimezone: true }),
+    walletId: uuid('wallet_id').references(() => wallets.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('financial_goals_user_status_idx').on(t.userId, t.status),
+    check('financial_goals_target_non_negative_chk', sql`${t.targetAmountIdr} >= 0`),
+    check('financial_goals_current_non_negative_chk', sql`${t.currentAmountIdr} >= 0`),
+  ]
+);
+
+// ============================================================================
+// 13. goal_steps (Checklist Langkah Target)
+// ============================================================================
+
+export const goalSteps = pgTable(
+  'goal_steps',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    goalId: uuid('goal_id')
+      .notNull()
+      .references(() => financialGoals.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    isCompleted: boolean('is_completed').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('goal_steps_goal_sort_idx').on(t.goalId, t.sortOrder, t.createdAt)]
+);
+
+// ============================================================================
+// 14. goal_contributions (Riwayat Setoran Target Tabungan & Investasi)
+// ============================================================================
+
+export const goalContributions = pgTable(
+  'goal_contributions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    goalId: uuid('goal_id')
+      .notNull()
+      .references(() => financialGoals.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    transactionId: uuid('transaction_id').references(() => transactions.id, { onDelete: 'set null' }),
+    walletId: uuid('wallet_id').references(() => wallets.id, { onDelete: 'set null' }),
+    amountIdr: bigint('amount_idr', { mode: 'number' }).notNull(),
+    note: text('note'),
+    idempotencyKey: text('idempotency_key'),
+    contributedAt: timestamp('contributed_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('goal_contributions_goal_date_idx').on(t.goalId, t.contributedAt),
+    index('goal_contributions_user_date_idx').on(t.userId, t.contributedAt),
+    uniqueIndex('goal_contributions_user_idempotency_uidx')
+      .on(t.userId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    check('goal_contributions_amount_positive_chk', sql`${t.amountIdr} > 0`),
+  ]
+);
+
+// ============================================================================
 // Relations
 // ============================================================================
 
@@ -394,6 +480,8 @@ export const usersRelations = relations(users, ({ many }) => ({
   categoryBudgets: many(categoryBudgets),
   recurringBills: many(recurringBills),
   billPayments: many(billPayments),
+  financialGoals: many(financialGoals),
+  goalContributions: many(goalContributions),
 }));
 
 export const walletsRelations = relations(wallets, ({ one, many }) => ({
@@ -560,5 +648,44 @@ export const billPaymentsRelations = relations(billPayments, ({ one }) => ({
   transaction: one(transactions, {
     fields: [billPayments.transactionId],
     references: [transactions.id],
+  }),
+}));
+
+export const financialGoalsRelations = relations(financialGoals, ({ one, many }) => ({
+  user: one(users, {
+    fields: [financialGoals.userId],
+    references: [users.id],
+  }),
+  wallet: one(wallets, {
+    fields: [financialGoals.walletId],
+    references: [wallets.id],
+  }),
+  steps: many(goalSteps),
+  contributions: many(goalContributions),
+}));
+
+export const goalStepsRelations = relations(goalSteps, ({ one }) => ({
+  goal: one(financialGoals, {
+    fields: [goalSteps.goalId],
+    references: [financialGoals.id],
+  }),
+}));
+
+export const goalContributionsRelations = relations(goalContributions, ({ one }) => ({
+  goal: one(financialGoals, {
+    fields: [goalContributions.goalId],
+    references: [financialGoals.id],
+  }),
+  user: one(users, {
+    fields: [goalContributions.userId],
+    references: [users.id],
+  }),
+  transaction: one(transactions, {
+    fields: [goalContributions.transactionId],
+    references: [transactions.id],
+  }),
+  wallet: one(wallets, {
+    fields: [goalContributions.walletId],
+    references: [wallets.id],
   }),
 }));

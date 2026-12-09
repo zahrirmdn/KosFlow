@@ -13,14 +13,14 @@ struct AuthView: View {
     private var topWashColors: [Color] {
         if colorScheme == .dark {
             return [
-                Color(hex: 0x2C2D36).opacity(0.72),
-                Color(hex: 0x1C1D22).opacity(0.28),
+                Color(hex: 0x32343E).opacity(0.62),
+                Color(hex: 0x1D1E24).opacity(0.24),
                 KosFlowColors.bgCanvas,
             ]
         }
         return [
-            Color(hex: 0x141418).opacity(0.24),
-            Color(hex: 0x1F1F24).opacity(0.09),
+            Color(hex: 0x0C0C0E).opacity(0.84),
+            Color(hex: 0x141418).opacity(0.30),
             KosFlowColors.bgCanvas,
         ]
     }
@@ -216,7 +216,10 @@ struct AuthView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .sheet(isPresented: $showEmailAuthSheet) {
                 EmailAuthSheet(viewModel: viewModel, session: session)
             }
@@ -246,7 +249,7 @@ struct EmailAuthSheet: View {
     init(viewModel: AuthViewModel, session: SessionViewModel) {
         self.viewModel = viewModel
         self.session = session
-        _selectedDetent = State(initialValue: viewModel.mode == .register ? .large : .height(530))
+        _selectedDetent = State(initialValue: viewModel.mode == .register ? .large : .height(475))
     }
 
     private var greetingTitle: String {
@@ -287,25 +290,20 @@ struct EmailAuthSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Brand + Close Header
-                    HStack(alignment: .center) {
-                        Image("SplashLogo")
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 40, height: 40)
-                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(Color.white.opacity(0.24), lineWidth: 1)
-                            )
-                            .shadow(
-                                color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.10),
-                                radius: 8,
-                                x: 0,
-                                y: 4
-                            )
+                    // Editorial Greeting + Close Header
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(greetingTitle)
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(KosFlowColors.textPrimary)
 
-                        Spacer()
+                            Text(greetingSubtitle)
+                                .font(.system(size: 13.5, weight: .regular))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 8)
 
                         KosFlowCircleIconButton(
                             systemImage: "xmark",
@@ -314,20 +312,7 @@ struct EmailAuthSheet: View {
                             dismiss()
                         }
                     }
-                    .padding(.top, 18)
-                    .padding(.bottom, 14)
-
-                    // Editorial Greeting
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(greetingTitle)
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(KosFlowColors.textPrimary)
-
-                        Text(greetingSubtitle)
-                            .font(.system(size: 13.5, weight: .regular))
-                            .foregroundStyle(KosFlowColors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    .padding(.top, 20)
                     .padding(.bottom, 18)
 
                     // High-Contrast Mode Switcher
@@ -447,7 +432,7 @@ struct EmailAuthSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .presentationDetents([.height(530), .large], selection: $selectedDetent)
+        .presentationDetents([.height(475), .large], selection: $selectedDetent)
         .kosFlowSheetChrome()
         .onChange(of: viewModel.mode) { _, newMode in
             viewModel.errorMessage = nil
@@ -455,7 +440,7 @@ struct EmailAuthSheet: View {
                 if newMode == .register || focusedField != nil {
                     selectedDetent = .large
                 } else {
-                    selectedDetent = .height(530)
+                    selectedDetent = .height(475)
                 }
             }
         }

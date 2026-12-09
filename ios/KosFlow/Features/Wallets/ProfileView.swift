@@ -9,12 +9,10 @@ struct ProfileView: View {
     @AppStorage("kosflow_payment_account_info") private var savedPaymentAccountInfo: String = ""
     @AppStorage(BiometricLockManager.enabledStorageKey) private var isBiometricLockEnabled = false
 
-    @State private var activeServerURL: String = APIClient.shared.baseURLString
     @State private var showPaymentAccountSheet = false
     @State private var showBudgetLimitSheet = false
     @State private var showPaydaySheet = false
     @State private var showShortcutsSheet = false
-    @State private var showBackendConfigSheet = false
     @State private var showSignOutAlert = false
     @State private var showDeleteAccountSheet = false
 
@@ -25,12 +23,6 @@ struct ProfileView: View {
         let trimmed = (session.paymentAccountInfo ?? savedPaymentAccountInfo)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "Belum diatur" : trimmed
-    }
-
-    private var serverStatusText: String {
-        let current = APIClient.normalizeApiBaseURL(activeServerURL)
-        let prod = APIClient.normalizeApiBaseURL(AppConfig.apiBaseURL)
-        return current == prod ? "Produksi • Vercel" : "Server Kustom"
     }
 
     private var appVersionLabel: String {
@@ -49,7 +41,6 @@ struct ProfileView: View {
                     financeSection
                     privacySecuritySection
                     integrationsSection
-                    advancedSection
                     signOutCard
                     deleteAccountTextButton
                     versionFooter
@@ -61,7 +52,6 @@ struct ProfileView: View {
             .background(KosFlowColors.bgCanvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task {
-                activeServerURL = APIClient.shared.baseURLString
                 if let me = try? await APIClient.shared.fetchMe() {
                     session.applyUserProfile(me)
                     if let serverInfo = me.paymentAccountInfo, !serverInfo.isEmpty {
@@ -83,11 +73,6 @@ struct ProfileView: View {
             }
             .sheet(isPresented: $showShortcutsSheet) {
                 ShortcutsGuideSheet()
-            }
-            .sheet(isPresented: $showBackendConfigSheet) {
-                BackendConfigSheet { updatedURL in
-                    activeServerURL = updatedURL
-                }
             }
             .sheet(isPresented: $showDeleteAccountSheet) {
                 DeleteAccountSheet(session: session)
@@ -281,27 +266,7 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: - e. Lanjutan
-
-    private var advancedSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionHeader("Lanjutan")
-
-            ProfileSettingRow(
-                icon: "server.rack",
-                iconTint: KosFlowColors.textSecondary,
-                title: "Koneksi Server",
-                trailingText: serverStatusText
-            ) {
-                showBackendConfigSheet = true
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 5)
-            .kosFlowCard(radius: 22, padding: 0)
-        }
-    }
-
-    // MARK: - f. Aksi Akun & Footer
+    // MARK: - e. Aksi Akun & Footer
 
     private var signOutCard: some View {
         Button {

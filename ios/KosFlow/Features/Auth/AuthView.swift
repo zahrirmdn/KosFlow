@@ -203,6 +203,7 @@ struct EmailAuthSheet: View {
     let session: SessionViewModel
 
     @State private var isPasswordVisible = false
+    @State private var selectedDetent: PresentationDetent
     @FocusState private var focusedField: Field?
 
     private enum Field: Hashable {
@@ -211,8 +212,14 @@ struct EmailAuthSheet: View {
         case password
     }
 
+    init(viewModel: AuthViewModel, session: SessionViewModel) {
+        self.viewModel = viewModel
+        self.session = session
+        _selectedDetent = State(initialValue: viewModel.mode == .register ? .large : .height(460))
+    }
+
     private var sheetTitle: String {
-        viewModel.mode == .login ? "Masuk dengan Email" : "Daftar Akun Baru"
+        viewModel.mode == .login ? "Masuk" : "Buat Akun"
     }
 
     private var passwordPlaceholder: String {
@@ -224,109 +231,166 @@ struct EmailAuthSheet: View {
     }
 
     var body: some View {
-        KosFlowSheetScaffold(
-            title: sheetTitle,
-            onClose: { dismiss() },
-            errorMessage: viewModel.errorMessage,
-            primaryTitle: primaryCTA,
-            primaryStyle: .accent,
-            isPrimaryLoading: viewModel.isLoading,
-            isPrimaryDisabled: false,
-            onPrimaryTap: {
-                submitEmail()
-            }
-        ) {
-            KosFlowPillSwitcher(
-                options: AuthViewModel.Mode.allCases,
-                selection: $viewModel.mode,
-                label: { $0.rawValue }
-            )
-            .onChange(of: viewModel.mode) { _, _ in
-                viewModel.errorMessage = nil
-            }
+        VStack(spacing: 0) {
+            KosFlowSheetHeader(title: sheetTitle, onClose: { dismiss() })
 
-            VStack(spacing: 12) {
-                if viewModel.mode == .register {
-                    fieldBox(systemImage: "person") {
-                        TextField("Nama Lengkap", text: $viewModel.name)
-                            .textContentType(.name)
-                            .textInputAutocapitalization(.words)
-                            .submitLabel(.next)
-                            .focused($focusedField, equals: .name)
-                            .onSubmit { focusedField = .email }
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-
-                fieldBox(systemImage: "envelope") {
-                    TextField("Email", text: $viewModel.email)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.next)
-                        .focused($focusedField, equals: .email)
-                        .onSubmit { focusedField = .password }
-                }
-
-                fieldBox(systemImage: "lock") {
-                    HStack(spacing: 8) {
-                        Group {
-                            if isPasswordVisible {
-                                TextField(passwordPlaceholder, text: $viewModel.password)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    KosFlowPillSwitcher(
+                        options: AuthViewModel.Mode.allCases,
+                        selection: $viewModel.mode,
+                        label: { $0.rawValue }
+                    )
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
+                    .onChange(of: viewModel.mode) { _, newMode in
+                        viewModel.errorMessage = nil
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                            if newMode == .register || focusedField != nil {
+                                selectedDetent = .large
                             } else {
-                                SecureField(passwordPlaceholder, text: $viewModel.password)
+                                selectedDetent = .height(460)
                             }
                         }
-                        .textContentType(viewModel.mode == .register ? .newPassword : .password)
-                        .submitLabel(.go)
-                        .focused($focusedField, equals: .password)
-                        .onSubmit { submitEmail() }
-
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            isPasswordVisible.toggle()
-                        } label: {
-                            Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(KosFlowColors.textSecondary)
-                                .frame(width: 34, height: 34)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isPasswordVisible ? "Sembunyikan kata sandi" : "Lihat kata sandi")
                     }
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        if viewModel.mode == .register {
+                            labeledField(label: "Nama Lengkap", systemImage: "person", field: .name) {
+                                TextField("Nama Lengkap", text: $viewModel.name)
+                                    .textContentType(.name)
+                                    .textInputAutocapitalization(.words)
+                                    .submitLabel(.next)
+                                    .focused($focusedField, equals: .name)
+                                    .onSubmit { focusedField = .email }
+                            }
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+
+                        labeledField(label: "Email", systemImage: "envelope", field: .email) {
+                            TextField("Email", text: $viewModel.email)
+                                .textContentType(.emailAddress)
+                                .keyboardType(.emailAddress)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .submitLabel(.next)
+                                .focused($focusedField, equals: .email)
+                                .onSubmit { focusedField = .password }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            labeledField(label: "Kata Sandi", systemImage: "lock", field: .password) {
+                                HStack(spacing: 8) {
+                                    Group {
+                                        if isPasswordVisible {
+                                            TextField(passwordPlaceholder, text: $viewModel.password)
+                                                .textInputAutocapitalization(.never)
+                                                .autocorrectionDisabled()
+                                        } else {
+                                            SecureField(passwordPlaceholder, text: $viewModel.password)
+                                        }
+                                    }
+                                    .textContentType(viewModel.mode == .register ? .newPassword : .password)
+                                    .submitLabel(.go)
+                                    .focused($focusedField, equals: .password)
+                                    .onSubmit { submitEmail() }
+
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        isPasswordVisible.toggle()
+                                    } label: {
+                                        Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundStyle(KosFlowColors.textSecondary)
+                                            .frame(width: 34, height: 34)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(isPasswordVisible ? "Sembunyikan kata sandi" : "Lihat kata sandi")
+                                }
+                            }
+
+                            if viewModel.mode == .register {
+                                Text("Minimal 8 karakter dengan kombinasi huruf dan angka.")
+                                    .font(.system(size: 12, weight: .regular))
+                                    .foregroundStyle(KosFlowColors.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.leading, 2)
+                                    .transition(.opacity)
+                            }
+                        }
+                    }
+                    .animation(.spring(response: 0.3, dampingFraction: 0.84), value: viewModel.mode)
+
+                    VStack(spacing: 12) {
+                        if let errorMessage = viewModel.errorMessage {
+                            KosFlowErrorBanner(message: errorMessage)
+                        }
+
+                        KosFlowPrimaryCapsuleButton(
+                            title: primaryCTA,
+                            isLoading: viewModel.isLoading,
+                            isDisabled: false,
+                            style: .accent
+                        ) {
+                            submitEmail()
+                        }
+                    }
+                    .padding(.top, 24)
+                }
+                .padding(.horizontal, KosFlowMetrics.screenPadding)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(KosFlowColors.bgCanvas.ignoresSafeArea())
+        .presentationDetents([.height(460), .large], selection: $selectedDetent)
+        .kosFlowSheetChrome()
+        .onChange(of: focusedField) { _, newFocus in
+            if newFocus != nil {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    selectedDetent = .large
                 }
             }
-            .kosFlowCard(radius: 20, padding: 16)
-            .animation(.spring(response: 0.3, dampingFraction: 0.84), value: viewModel.mode)
         }
     }
 
-    private func fieldBox<Content: View>(
+    private func labeledField<Content: View>(
+        label: String,
         systemImage: String,
+        field: Field,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(KosFlowColors.textSecondary)
-                .frame(width: 20, alignment: .center)
+        let isFocused = focusedField == field
 
-            content()
-                .font(.system(size: 15))
-                .foregroundStyle(KosFlowColors.textPrimary)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textSecondary)
+
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(isFocused ? KosFlowColors.accentPrimary : KosFlowColors.textSecondary)
+                    .frame(width: 20, alignment: .center)
+
+                content()
+                    .font(.system(size: 15))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 50)
+            .background(KosFlowColors.bgCard)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        isFocused ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
+                        lineWidth: isFocused ? 1.5 : 1
+                    )
+            )
+            .animation(.easeOut(duration: 0.16), value: isFocused)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 50)
-        .background(KosFlowColors.bgInset)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-        )
     }
 
     private func submitEmail() {

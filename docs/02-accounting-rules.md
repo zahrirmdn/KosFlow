@@ -136,3 +136,20 @@ Setiap setoran dana (`POST /api/v1/goals/:id/contribute`) wajib berjalan di dala
 - Sebelum menghapus akun, backend menghitung `netBalanceIdr` user pada seluruh grup aktif.
 - Jika terdapat grup dengan `netBalanceIdr !== 0`, permintaan **wajib ditolak (`409 Conflict` / `UnsettledGroupBalance`)** disertai rincian grup yang belum lunas.
 - Jika seluruh saldo grup tepat `Rp0`, transaksi database atomik menganonimkan keanggotaan grup historis (`display_name = 'Mantan Anggota'`, `is_active = false`, `user_id = null`, `is_guest = true`), memindahkan atau membersihkan kepemilikan grup, lalu menghapus data privat (`goals`, `bills`, `budgets`, `transactions`, `wallets`, `categories`) dan akun `users`.
+
+## 9. Patungan Berbasis Item (`transaction_items`) & Item Khusus Peserta (v2.1)
+
+Pada transaksi `group_split` yang menyertakan daftar `items` (baik hasil scan struk Apple Vision maupun input manual), setiap item dapat ditandai sebagai **Patungan Bersama** (`assigned_member_id = null`) atau **Khusus 1 Peserta** (`assigned_member_id != null`):
+
+1. **Alokasi Item Khusus (`assignedItems`)**:
+   - Setiap item dengan `assigned_member_id != null` dibebankan 100% (`subtotal_idr`) langsung kepada anggota tersebut dan **tidak ikut dibagi** ke peserta lainnya.
+2. **Alokasi Dana Patungan Bersama (`sharedPoolIdr`)**:
+   - `assignedSumIdr = sum(item.subtotal_idr where item.assigned_member_id != null)` (wajib memenuhi `0 <= assignedSumIdr <= total_amount_idr`).
+   - `sharedPoolIdr = total_amount_idr - assignedSumIdr`.
+   - `sharedPoolIdr` dibagi rata ke seluruh peserta patungan terpilih (`count = participantMemberIds.length`) menggunakan bilangan bulat (`base = floor(sharedPoolIdr / count)`), dan sisa pembagian (`remainder = sharedPoolIdr - base * count`, yaitu Rp1–Rp(count-1)) dibebankan deterministik ke pentalang (`payer_member_id`, atau peserta pertama bila pentalang tidak termasuk).
+3. **Invarian Zero-Sum**:
+   - Porsi total setiap anggota = `equalShare(dari sharedPoolIdr) + sum(assignedItems milik anggota)`.
+   - Total porsi seluruh peserta **wajib tepat 100% sama dengan `total_amount_idr`**.
+   - `transactions.personal_share_idr` mencatat total porsi milik pentalang sendiri (bagian patungan bersama + item khusus milik pentalang bila ada). Hanya peserta selain pentalang dengan porsi `> 0` yang menghasilkan baris utang aktif (`expense_splits` berstatus `unpaid`).
+   - Seluruh penyisipan `transactions`, `transaction_items`, `expense_splits`, serta pemotongan saldo dompet pentalang berjalan dalam satu `db.transaction` (ACID).
+

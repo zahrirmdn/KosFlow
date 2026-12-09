@@ -96,3 +96,17 @@ Implementasi acuan: `ios/KosFlow/Intents/` & `ios/KosFlow/Core/OCR/TransferOCRPa
   - **Hapus Akun (`DeleteAccountSheet`):** Konfirmasi 2-langkah memanggil `DELETE /api/v1/auth/account`, menampilkan rincian grup jika server menolak (`409`), atau membersihkan `KeychainManager` dan `OfflineCacheStore` saat sukses.
 - **Kompresi & Upload Bukti (`ImageUploadService.swift`):**
   - Mengompresi gambar ke JPEG `<= 500 KB` (`512.000` bytes) di sisi perangkat sebelum meminta `POST /api/v1/uploads/presign` dan mengunggah ke R2 (dengan fallback aman bila R2 belum aktif).
+
+## 8. Scanner Struk Itemized, Detail Patungan & Bayar Utang 1-Tap (v2.1)
+
+- **Scanner Struk Itemized (`ReceiptItemScanner.swift`):**
+  - Memakai Apple Vision (`VNRecognizeTextRequest`, `recognitionLevel = .accurate`) dengan *bounding box Y-coordinate clustering* untuk menggabungkan nama barang di kiri dan harga Rupiah (`Int64`) di kanan per baris.
+  - Menyaring baris ringkasan non-barang (`SUBTOTAL`, `TOTAL`, `PPN`, `TAX`, `TUNAI`, `CASH`, `KEMBALI`, `CHANGE`, `DISKON`) dan menghasilkan daftar item yang dapat diedit pada `GroupSplitExpenseSheet` maupun `DashboardQuickSplitSheet`, lengkap dengan pill per item (**Patungan Bersama** vs **Khusus: \<Nama\>**) yang langsung memperbarui *Live Preview Strip* porsi tiap anggota secara real-time.
+- **Layar Detail Transaksi Patungan (`SplitTransactionDetailView.swift`):**
+  - Dibuka dari baris transaksi patungan di `GroupDetailView` maupun `TransactionsView` melalui `GET /api/v1/transactions/:id`.
+  - Menampilkan thumbnail foto struk (ketuk untuk *fullscreen zoom viewer*), kartu rincian barang dengan badge kepemilikan item, kartu pembagian porsi tiap anggota + status lunas, serta tombol CTA **"Bayar Bagian Saya"** bila user yang login masih memiliki utang.
+- **Alur Bayar Utang 1-Tap:**
+  - Kartu inset **Utang Aktif** di `DashboardView` dapat diketuk untuk membuka `ActiveDebtsSheet` (daftar utang aktif lintas grup + tombol **"Bayar"**).
+  - Baris transfer milik user pada kartu **Ringkasan Transfer (Debt Simplification)** di `GroupDetailView` menampilkan tombol **"Bayar"** langsung.
+  - Membuka `SettlementSheetView` dalam keadaan terisi otomatis (*pre-filled* penerima kreditur & nominal utang pas) disertai kartu **Rekening Tujuan Pentalang** dan tombol **Salin 1-Tap**.
+

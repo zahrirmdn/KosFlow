@@ -195,6 +195,7 @@ export const transactions = pgTable(
     totalAmountIdr: bigint('total_amount_idr', { mode: 'number' }).notNull(),
     personalShareIdr: bigint('personal_share_idr', { mode: 'number' }).notNull().default(0),
     note: text('note'),
+    receiptUrl: text('receipt_url'),
     source: transactionSourceEnum('source').notNull().default('app'),
     idempotencyKey: text('idempotency_key'),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
@@ -216,6 +217,35 @@ export const transactions = pgTable(
       'transactions_transfer_target_chk',
       sql`${t.type} <> 'transfer' OR (${t.toWalletId} IS NOT NULL AND ${t.toWalletId} <> ${t.walletId})`
     ),
+  ]
+);
+
+// ============================================================================
+// 6b. transaction_items (v2.1 Itemized Receipt Breakdown & Assigned Member)
+// ============================================================================
+
+export const transactionItems = pgTable(
+  'transaction_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    transactionId: uuid('transaction_id')
+      .notNull()
+      .references(() => transactions.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    quantity: integer('quantity').notNull().default(1),
+    unitPriceIdr: bigint('unit_price_idr', { mode: 'number' }).notNull(),
+    subtotalIdr: bigint('subtotal_idr', { mode: 'number' }).notNull(),
+    assignedMemberId: uuid('assigned_member_id').references(() => groupMembers.id, {
+      onDelete: 'set null',
+    }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('transaction_items_tx_idx').on(t.transactionId, t.sortOrder),
+    check('transaction_items_qty_positive_chk', sql`${t.quantity} > 0`),
+    check('transaction_items_unit_non_neg_chk', sql`${t.unitPriceIdr} >= 0`),
+    check('transaction_items_subtotal_positive_chk', sql`${t.subtotalIdr} > 0`),
   ]
 );
 
@@ -559,6 +589,18 @@ export const transactionsRelations = relations(transactions, ({ one, many }) => 
     references: [groups.id],
   }),
   splits: many(expenseSplits),
+  items: many(transactionItems),
+}));
+
+export const transactionItemsRelations = relations(transactionItems, ({ one }) => ({
+  transaction: one(transactions, {
+    fields: [transactionItems.transactionId],
+    references: [transactions.id],
+  }),
+  assignedMember: one(groupMembers, {
+    fields: [transactionItems.assignedMemberId],
+    references: [groupMembers.id],
+  }),
 }));
 
 export const expenseSplitsRelations = relations(expenseSplits, ({ one }) => ({

@@ -6,9 +6,12 @@ import {
   groupMembers,
   groups,
   settlements,
+  transactionItems,
   transactions,
+  users,
   wallets,
 } from '../db/schema.js';
+import { parsePaymentAccountInfo, type ParsedPaymentAccount } from '../lib/payment-account.js';
 import { AppError } from './errors.js';
 
 type QueryExecutor = Database | DbTransaction;
@@ -149,6 +152,103 @@ export function computeSplits(input: ComputeSplitsInput): ComputeSplitsResult {
   };
 }
 
+export interface SplitItemInput {
+  name: string;
+  quantity: number;
+  unitPriceIdr: number;
+  subtotalIdr: number;
+  assignedMemberId?: string | null;
+}
+
+/**
+ * Computes deterministic itemized splits (v2.1):
+ * 1. `assignedItems`: items with `assignedMemberId != null` are charged 100% (`subtotalIdr`)
+ *    directly to that member (excluded from shared pool).
+ * 2. `sharedPoolIdr = totalAmountIdr - sum(assignedItems.subtotalIdr)` is divided equally across
+ *    `participantMemberIds` with remainder (Rp1..RpN-1) assigned deterministically to the payer.
+ * 3. Invariant: sum of all member shares (including `personalShareIdr`) equals `totalAmountIdr`.
+ */
+export function computeItemizedSplits(input: {
+  totalAmountIdr: number;
+  payerMemberId: string;
+  participantMemberIds: string[];
+  items: SplitItemInput[];
+}): ComputeSplitsResult {
+  assertPositiveSafeInt(input.totalAmountIdr, 'totalAmountIdr');
+
+  const uniqueParticipants = new Set(input.participantMemberIds);
+  if (uniqueParticipants.size === 0) {
+    throw new AppError(400, 'EmptyParticipants', 'Minimal harus ada 1 peserta pada patungan.');
+  }
+  if (uniqueParticipants.size !== input.participantMemberIds.length) {
+    throw new AppError(
+      400,
+      'DuplicateParticipants',
+      'Daftar peserta patungan tidak boleh mengandung duplikat.'
+    );
+  }
+
+  const assignedMap = new Map<string, number>();
+  let assignedSumIdr = 0;
+
+  for (const item of input.items) {
+    assertPositiveSafeInt(item.subtotalIdr, `subtotalIdr (${item.name})`);
+    if (item.assignedMemberId) {
+      assignedMap.set(
+        item.assignedMemberId,
+        (assignedMap.get(item.assignedMemberId) ?? 0) + item.subtotalIdr
+      );
+      assignedSumIdr += item.subtotalIdr;
+    }
+  }
+
+  if (assignedSumIdr > input.totalAmountIdr) {
+    throw new AppError(
+      400,
+      'AssignedItemsExceedTotal',
+      `Total item khusus (${assignedSumIdr}) melebihi total transaksi (${input.totalAmountIdr}).`
+    );
+  }
+
+  const sharedPoolIdr = input.totalAmountIdr - assignedSumIdr;
+  const totalMap = new Map<string, number>();
+
+  for (const memberId of input.participantMemberIds) {
+    totalMap.set(memberId, 0);
+  }
+
+  if (sharedPoolIdr > 0) {
+    const count = input.participantMemberIds.length;
+    const baseShare = Math.floor(sharedPoolIdr / count);
+    const remainder = sharedPoolIdr - baseShare * count;
+    const remainderReceiverId = uniqueParticipants.has(input.payerMemberId)
+      ? input.payerMemberId
+      : input.participantMemberIds[0]!;
+
+    for (const memberId of input.participantMemberIds) {
+      const equalAmount = memberId === remainderReceiverId ? baseShare + remainder : baseShare;
+      totalMap.set(memberId, (totalMap.get(memberId) ?? 0) + equalAmount);
+    }
+  }
+
+  for (const [memberId, assignedAmount] of assignedMap.entries()) {
+    totalMap.set(memberId, (totalMap.get(memberId) ?? 0) + assignedAmount);
+  }
+
+  const splits: ComputedSplitItem[] = [];
+  for (const [memberId, amountIdr] of totalMap.entries()) {
+    if (amountIdr > 0) {
+      splits.push({ memberId, amountIdr });
+    }
+  }
+
+  const payerTotal = totalMap.get(input.payerMemberId) ?? 0;
+  return {
+    splits,
+    personalShareIdr: payerTotal,
+  };
+}
+
 // ============================================================================
 // Atomic Group Split Expense Creation
 // ============================================================================
@@ -160,9 +260,11 @@ export type CreateGroupSplitInput = {
   categoryId?: string | null;
   totalAmountIdr: number;
   note?: string | null;
+  receiptUrl?: string | null;
   source: 'app' | 'shortcut';
   idempotencyKey?: string | null;
   occurredAt?: Date;
+  items?: SplitItemInput[];
 } & (
   | {
       splitMethod: 'equal';
@@ -274,13 +376,17 @@ export async function createGroupSplitExpense(input: CreateGroupSplitInput) {
       );
     }
 
-    // 5. Validate all target participant members are active members of the group
+    // 5. Validate all target participant members + item assignees are active members of the group
     const targetMemberIds =
       input.splitMethod === 'equal'
         ? input.participantMemberIds
         : input.exactAllocations.map((a) => a.memberId);
 
-    const uniqueTargetIds = Array.from(new Set(targetMemberIds));
+    const assignedMemberIds = (input.items ?? [])
+      .map((item) => item.assignedMemberId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+    const uniqueTargetIds = Array.from(new Set([...targetMemberIds, ...assignedMemberIds]));
     if (uniqueTargetIds.length === 0) {
       throw new AppError(400, 'EmptyParticipants', 'Minimal harus ada 1 peserta patungan.');
     }
@@ -300,19 +406,26 @@ export async function createGroupSplitExpense(input: CreateGroupSplitInput) {
       throw new AppError(
         400,
         'InvalidGroupParticipants',
-        'Sebagian peserta bukan anggota aktif dari grup ini.'
+        'Sebagian peserta atau penerima item bukan anggota aktif dari grup ini.'
       );
     }
 
-    // 6. Compute deterministic splits
+    // 6. Compute deterministic splits (with itemized assigned support on equal mode)
     const computed =
       input.splitMethod === 'equal'
-        ? computeSplits({
-            splitMethod: 'equal',
-            totalAmountIdr: input.totalAmountIdr,
-            payerMemberId: payerMember.id,
-            participantMemberIds: input.participantMemberIds,
-          })
+        ? input.items && input.items.length > 0
+          ? computeItemizedSplits({
+              totalAmountIdr: input.totalAmountIdr,
+              payerMemberId: payerMember.id,
+              participantMemberIds: input.participantMemberIds,
+              items: input.items,
+            })
+          : computeSplits({
+              splitMethod: 'equal',
+              totalAmountIdr: input.totalAmountIdr,
+              payerMemberId: payerMember.id,
+              participantMemberIds: input.participantMemberIds,
+            })
         : computeSplits({
             splitMethod: 'exact',
             totalAmountIdr: input.totalAmountIdr,
@@ -330,7 +443,7 @@ export async function createGroupSplitExpense(input: CreateGroupSplitInput) {
       .where(eq(wallets.id, wallet.id))
       .returning({ balanceIdr: wallets.balanceIdr });
 
-    // 8. Insert transaction with separate personalShareIdr
+    // 8. Insert transaction with separate personalShareIdr & optional receiptUrl
     const [createdTx] = await tx
       .insert(transactions)
       .values({
@@ -342,27 +455,48 @@ export async function createGroupSplitExpense(input: CreateGroupSplitInput) {
         totalAmountIdr: input.totalAmountIdr,
         personalShareIdr: computed.personalShareIdr,
         note: input.note ?? null,
+        receiptUrl: input.receiptUrl ?? null,
         source: input.source,
         idempotencyKey: input.idempotencyKey ?? null,
         occurredAt: input.occurredAt ?? new Date(),
       })
       .returning();
 
-    // 9. Insert expense_splits rows
-    const splitValues = computed.splits.map((item) => {
-      const isPayerOwnShare = item.memberId === payerMember.id;
-      return {
-        transactionId: createdTx!.id,
-        groupId: input.groupId,
-        creditorMemberId: payerMember.id,
-        debtorMemberId: item.memberId,
-        owedAmountIdr: item.amountIdr,
-        paidAmountIdr: isPayerOwnShare ? item.amountIdr : 0,
-        status: isPayerOwnShare ? ('settled' as const) : ('unpaid' as const),
-      };
-    });
+    // 8b. Insert itemized breakdown if provided
+    if (input.items && input.items.length > 0) {
+      await tx.insert(transactionItems).values(
+        input.items.map((item, idx) => ({
+          transactionId: createdTx!.id,
+          name: item.name,
+          quantity: item.quantity,
+          unitPriceIdr: item.unitPriceIdr,
+          subtotalIdr: item.subtotalIdr,
+          assignedMemberId: item.assignedMemberId ?? null,
+          sortOrder: idx,
+        }))
+      );
+    }
 
-    const createdSplits = await tx.insert(expenseSplits).values(splitValues).returning();
+    // 9. Insert expense_splits rows (positive owed amounts only)
+    const splitValues = computed.splits
+      .filter((item) => item.amountIdr > 0)
+      .map((item) => {
+        const isPayerOwnShare = item.memberId === payerMember.id;
+        return {
+          transactionId: createdTx!.id,
+          groupId: input.groupId,
+          creditorMemberId: payerMember.id,
+          debtorMemberId: item.memberId,
+          owedAmountIdr: item.amountIdr,
+          paidAmountIdr: isPayerOwnShare ? item.amountIdr : 0,
+          status: isPayerOwnShare ? ('settled' as const) : ('unpaid' as const),
+        };
+      });
+
+    const createdSplits =
+      splitValues.length > 0
+        ? await tx.insert(expenseSplits).values(splitValues).returning()
+        : [];
 
     return {
       transaction: createdTx!,
@@ -642,6 +776,7 @@ export interface MemberBalanceSummary {
   displayName: string;
   isGuest: boolean;
   isActive: boolean;
+  paymentAccountInfo?: string | null;
   netBalanceIdr: number;
 }
 
@@ -800,7 +935,200 @@ export async function getSimplifiedGroupDebts(
     .from(settlements)
     .where(and(eq(settlements.groupId, groupId), eq(settlements.status, 'confirmed')));
 
-  return calculateGroupBalancesAndDebts(groupId, members, groupSplits, confirmedSettlements);
+  const debtsResult = calculateGroupBalancesAndDebts(
+    groupId,
+    members,
+    groupSplits,
+    confirmedSettlements
+  );
+
+  const memberUserIds = Array.from(
+    new Set(members.map((m) => m.userId).filter((id): id is string => Boolean(id)))
+  );
+  if (memberUserIds.length > 0) {
+    const userAccounts = await executor
+      .select({ id: users.id, paymentAccountInfo: users.paymentAccountInfo })
+      .from(users)
+      .where(inArray(users.id, memberUserIds));
+    const accountByUserId = new Map(userAccounts.map((u) => [u.id, u.paymentAccountInfo ?? null]));
+
+    for (const balance of debtsResult.memberBalances) {
+      balance.paymentAccountInfo = balance.userId
+        ? (accountByUserId.get(balance.userId) ?? null)
+        : null;
+    }
+  } else {
+    for (const balance of debtsResult.memberBalances) {
+      balance.paymentAccountInfo = null;
+    }
+  }
+
+  return debtsResult;
+}
+
+// ============================================================================
+// Transaction Detail (with Items, Splits, Receipt, and Payer Payment Account)
+// ============================================================================
+
+export async function getTransactionDetail(transactionId: string, viewerUserId: string) {
+  const [tx] = await db
+    .select()
+    .from(transactions)
+    .where(eq(transactions.id, transactionId))
+    .limit(1);
+
+  if (!tx) {
+    throw new AppError(404, 'TransactionNotFound', 'Transaksi tidak ditemukan.');
+  }
+
+  let viewerMemberId: string | null = null;
+  let groupName: string | null = null;
+  const membersById = new Map<string, { id: string; userId: string | null; displayName: string }>();
+
+  if (tx.groupId) {
+    const [groupRow, allGroupMembers] = await Promise.all([
+      db
+        .select({ id: groups.id, name: groups.name })
+        .from(groups)
+        .where(eq(groups.id, tx.groupId))
+        .limit(1),
+      db
+        .select({
+          id: groupMembers.id,
+          userId: groupMembers.userId,
+          displayName: groupMembers.displayName,
+          isActive: groupMembers.isActive,
+        })
+        .from(groupMembers)
+        .where(eq(groupMembers.groupId, tx.groupId)),
+    ]);
+
+    groupName = groupRow[0]?.name ?? null;
+    for (const member of allGroupMembers) {
+      membersById.set(member.id, {
+        id: member.id,
+        userId: member.userId,
+        displayName: member.displayName,
+      });
+      if (member.userId === viewerUserId && member.isActive) {
+        viewerMemberId = member.id;
+      }
+    }
+
+    if (tx.userId !== viewerUserId && !viewerMemberId) {
+      throw new AppError(
+        403,
+        'Forbidden',
+        'Anda tidak memiliki akses ke detail transaksi grup ini.'
+      );
+    }
+  } else if (tx.userId !== viewerUserId) {
+    throw new AppError(403, 'Forbidden', 'Anda tidak memiliki akses ke transaksi ini.');
+  }
+
+  const [walletRows, categoryRows, payerRows, itemRows, splitRows] = await Promise.all([
+    db
+      .select({ id: wallets.id, name: wallets.name })
+      .from(wallets)
+      .where(eq(wallets.id, tx.walletId))
+      .limit(1),
+    tx.categoryId
+      ? db
+          .select({ id: categories.id, name: categories.name })
+          .from(categories)
+          .where(eq(categories.id, tx.categoryId))
+          .limit(1)
+      : Promise.resolve([]),
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        paymentAccountInfo: users.paymentAccountInfo,
+      })
+      .from(users)
+      .where(eq(users.id, tx.userId))
+      .limit(1),
+    db
+      .select()
+      .from(transactionItems)
+      .where(eq(transactionItems.transactionId, tx.id))
+      .orderBy(asc(transactionItems.sortOrder), asc(transactionItems.createdAt)),
+    db
+      .select()
+      .from(expenseSplits)
+      .where(eq(expenseSplits.transactionId, tx.id)),
+  ]);
+
+  const payerUser = payerRows[0];
+  let payerMemberId: string | null = splitRows[0]?.creditorMemberId ?? null;
+  if (!payerMemberId) {
+    for (const m of membersById.values()) {
+      if (m.userId === tx.userId) {
+        payerMemberId = m.id;
+        break;
+      }
+    }
+  }
+
+  const payerDisplayName =
+    (payerMemberId ? membersById.get(payerMemberId)?.displayName : null) ??
+    payerUser?.name ??
+    'Pentalang';
+
+  const payerPaymentAccount: ParsedPaymentAccount = parsePaymentAccountInfo(
+    payerUser?.paymentAccountInfo
+  );
+
+  return {
+    transaction: {
+      id: tx.id,
+      userId: tx.userId,
+      walletId: tx.walletId,
+      toWalletId: tx.toWalletId,
+      categoryId: tx.categoryId,
+      groupId: tx.groupId,
+      type: tx.type,
+      totalAmountIdr: tx.totalAmountIdr,
+      personalShareIdr: tx.personalShareIdr,
+      note: tx.note,
+      receiptUrl: tx.receiptUrl,
+      source: tx.source,
+      idempotencyKey: tx.idempotencyKey,
+      occurredAt: tx.occurredAt.toISOString(),
+      createdAt: tx.createdAt.toISOString(),
+    },
+    group: tx.groupId ? { id: tx.groupId, name: groupName ?? 'Grup Kos' } : null,
+    wallet: walletRows[0] ? { id: walletRows[0].id, name: walletRows[0].name } : null,
+    category: categoryRows[0] ? { id: categoryRows[0].id, name: categoryRows[0].name } : null,
+    payer: {
+      memberId: payerMemberId,
+      displayName: payerDisplayName,
+    },
+    payerPaymentAccount,
+    items: itemRows.map((item) => ({
+      id: item.id,
+      name: item.name,
+      quantity: item.quantity,
+      unitPriceIdr: item.unitPriceIdr,
+      subtotalIdr: item.subtotalIdr,
+      assignedMemberId: item.assignedMemberId,
+      assignedMemberName: item.assignedMemberId
+        ? (membersById.get(item.assignedMemberId)?.displayName ?? null)
+        : null,
+      sortOrder: item.sortOrder,
+    })),
+    splits: splitRows.map((split) => ({
+      id: split.id,
+      creditorMemberId: split.creditorMemberId,
+      creditorName: membersById.get(split.creditorMemberId)?.displayName ?? payerDisplayName,
+      debtorMemberId: split.debtorMemberId,
+      debtorName: membersById.get(split.debtorMemberId)?.displayName ?? 'Anggota',
+      owedAmountIdr: split.owedAmountIdr,
+      paidAmountIdr: split.paidAmountIdr,
+      status: split.status,
+    })),
+    viewerMemberId,
+  };
 }
 
 // ============================================================================

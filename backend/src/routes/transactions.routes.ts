@@ -10,6 +10,7 @@ import { AppError } from '../services/errors.js';
 import {
   createGroupSplitExpense,
   getSimplifiedGroupDebts,
+  getTransactionDetail,
 } from '../services/expense.service.js';
 import { ErrorResponseSchema, SignedIdrSchema } from '../validators/common.validator.js';
 import {
@@ -21,7 +22,9 @@ import {
   ImportTransactionsResponseSchema,
   ImportTransactionsSchema,
   ListTransactionsQuerySchema,
+  TransactionDetailResponseSchema,
   TransactionDtoSchema,
+  TransactionIdParamSchema,
 } from '../validators/transactions.validator.js';
 
 function serializeTransaction(row: typeof transactions.$inferSelect) {
@@ -36,6 +39,7 @@ function serializeTransaction(row: typeof transactions.$inferSelect) {
     totalAmountIdr: row.totalAmountIdr,
     personalShareIdr: row.personalShareIdr,
     note: row.note,
+    receiptUrl: row.receiptUrl ?? null,
     source: row.source,
     idempotencyKey: row.idempotencyKey,
     occurredAt: row.occurredAt.toISOString(),
@@ -87,10 +91,41 @@ transactionsRoutes.openapi(listTransactionsRoute, async (c) => {
   const userId = c.get('userId');
   const query = c.req.valid('query');
 
+  if (query.groupId) {
+    const [membership] = await db
+      .select({ id: groupMembers.id })
+      .from(groupMembers)
+      .where(
+        and(
+          eq(groupMembers.groupId, query.groupId),
+          eq(groupMembers.userId, userId),
+          eq(groupMembers.isActive, true)
+        )
+      )
+      .limit(1);
+
+    if (!membership) {
+      throw new AppError(403, 'NotGroupMember', 'Anda bukan anggota aktif dari grup ini.');
+    }
+
+    const groupConditions = [eq(transactions.groupId, query.groupId)];
+    if (query.type) groupConditions.push(eq(transactions.type, query.type));
+    if (query.walletId) groupConditions.push(eq(transactions.walletId, query.walletId));
+
+    const groupRows = await db
+      .select()
+      .from(transactions)
+      .where(and(...groupConditions))
+      .orderBy(desc(transactions.occurredAt), desc(transactions.createdAt))
+      .limit(query.limit)
+      .offset(query.offset);
+
+    return c.json({ transactions: groupRows.map(serializeTransaction) }, 200);
+  }
+
   const conditions = [eq(transactions.userId, userId)];
   if (query.type) conditions.push(eq(transactions.type, query.type));
   if (query.walletId) conditions.push(eq(transactions.walletId, query.walletId));
-  if (query.groupId) conditions.push(eq(transactions.groupId, query.groupId));
 
   const rows = await db
     .select()
@@ -197,11 +232,13 @@ transactionsRoutes.openapi(createTransactionRoute, async (c) => {
             categoryId: body.categoryId ?? null,
             totalAmountIdr: body.totalAmountIdr,
             note: body.note ?? null,
+            receiptUrl: body.receiptUrl ?? null,
             source: body.source,
             idempotencyKey: body.idempotencyKey ?? null,
             occurredAt,
             splitMethod: 'equal',
             participantMemberIds: body.participantMemberIds!,
+            items: body.items,
           })
         : await createGroupSplitExpense({
             userId,
@@ -210,11 +247,13 @@ transactionsRoutes.openapi(createTransactionRoute, async (c) => {
             categoryId: body.categoryId ?? null,
             totalAmountIdr: body.totalAmountIdr,
             note: body.note ?? null,
+            receiptUrl: body.receiptUrl ?? null,
             source: body.source,
             idempotencyKey: body.idempotencyKey ?? null,
             occurredAt,
             splitMethod: 'exact',
             exactAllocations: body.exactAllocations!,
+            items: body.items,
           });
 
     return c.json(
@@ -373,6 +412,7 @@ transactionsRoutes.openapi(createTransactionRoute, async (c) => {
         totalAmountIdr: body.totalAmountIdr,
         personalShareIdr: isIncome ? 0 : body.totalAmountIdr,
         note: body.note ?? null,
+        receiptUrl: body.receiptUrl ?? null,
         source: body.source,
         idempotencyKey: body.idempotencyKey ?? null,
         occurredAt,
@@ -599,6 +639,38 @@ transactionsRoutes.openapi(importTransactionsRoute, async (c) => {
     },
     201
   );
+});
+
+const getTransactionDetailRoute = createRoute({
+  method: 'get',
+  path: '/{id}',
+  tags: ['Transactions'],
+  summary: 'Detail lengkap transaksi beserta foto struk, rincian item, split peserta, dan rekening tujuan pentalang',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: TransactionIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Detail transaksi',
+      content: { 'application/json': { schema: TransactionDetailResponseSchema } },
+    },
+    403: {
+      description: 'Bukan pemilik transaksi atau anggota grup',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Transaksi tidak ditemukan',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+transactionsRoutes.openapi(getTransactionDetailRoute, async (c) => {
+  const userId = c.get('userId');
+  const { id } = c.req.valid('param');
+  const detail = await getTransactionDetail(id, userId);
+  return c.json(detail, 200);
 });
 
 // ============================================================================

@@ -232,6 +232,49 @@ Status kode standar:
 - **`POST /api/v1/transactions/import`**: `{ items: [{ occurredAt, type: "income"|"expense", walletId, categoryId?, amountIdr, note? }] }` (1..500 baris) → `{ importedCount, transactions }`.
 - **`POST /api/v1/uploads/presign`**: `{ contentType, sizeBytes, filename? }` (`<= 512000` bytes) → `{ uploadUrl, objectKey, publicUrl?, expiresInSeconds }` atau `503 StorageNotConfigured` bila `R2_*` belum dikonfigurasi.
 
+### 3.6 Endpoint v2.1 (Itemized Split Receipts & `GET /api/v1/transactions/:id`)
+- **Pembaruan `POST /api/v1/transactions`**:
+  - Menerima field opsional `receiptUrl?: string | null` dan `items?: [{ name, quantity, unitPriceIdr, subtotalIdr, assignedMemberId?: uuid | null }]`.
+  - Pada `type = "group_split"` dengan `items` (dan `splitMethod = "equal"`): backend menghitung `assignedItems` (100% ke `assignedMemberId`) + `sharedPoolIdr` dibagi rata ke `participantMemberIds` dalam satu `db.transaction` yang juga menyimpan `transaction_items`.
+- **`GET /api/v1/transactions/:id`**:
+  - Akses diizinkan untuk pemilik transaksi (`tx.userId === userId`) **atau** anggota aktif pada `group_id` transaksi tersebut (`403` jika bukan).
+  - **Response `200`:**
+    ```json
+    {
+      "transaction": {
+        "id": "...", "type": "group_split", "totalAmountIdr": 120000,
+        "personalShareIdr": 40000, "receiptUrl": "https://...", "note": "Makan Malam Kos",
+        "occurredAt": "2026-12-09T12:00:00.000Z"
+      },
+      "group": { "id": "...", "name": "Kos Melati" },
+      "wallet": { "id": "...", "name": "BCA Utama" },
+      "category": { "id": "...", "name": "Makan & Minum" },
+      "payer": { "memberId": "...", "displayName": "Zahri" },
+      "payerPaymentAccount": {
+        "rawText": "BCA 1234567890 a.n. Zahri",
+        "bankName": "BCA",
+        "accountNumber": "1234567890",
+        "accountHolder": "Zahri"
+      },
+      "items": [
+        {
+          "id": "...", "name": "Nasi Goreng", "quantity": 1,
+          "unitPriceIdr": 25000, "subtotalIdr": 25000,
+          "assignedMemberId": "...", "assignedMemberName": "Budi", "sortOrder": 0
+        }
+      ],
+      "splits": [
+        {
+          "id": "...", "creditorMemberId": "...", "creditorName": "Zahri",
+          "debtorMemberId": "...", "debtorName": "Budi",
+          "owedAmountIdr": 65000, "paidAmountIdr": 0, "status": "unpaid"
+        }
+      ],
+      "viewerMemberId": "..."
+    }
+    ```
+
+
 ## 4. Kontrak Khusus Apple Shortcuts
 
 ### 3.1 Pencatatan Cepat (`POST /api/v1/transactions`)

@@ -15,6 +15,14 @@ export const ExactAllocationSchema = z.object({
   amountIdr: PositiveIdrSchema,
 });
 
+export const TransactionItemInputSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  quantity: z.number().int().min(1).max(9999).default(1),
+  unitPriceIdr: NonNegativeIdrSchema,
+  subtotalIdr: PositiveIdrSchema,
+  assignedMemberId: UuidSchema.nullable().optional(),
+});
+
 export const CreateTransactionSchema = z
   .object({
     type: TransactionTypeSchema,
@@ -25,12 +33,14 @@ export const CreateTransactionSchema = z
     groupId: UuidSchema.optional(),
     totalAmountIdr: PositiveIdrSchema,
     note: z.string().trim().max(500).optional(),
+    receiptUrl: z.string().url().max(1000).nullable().optional(),
     source: TransactionSourceSchema.default('app'),
     idempotencyKey: z.string().trim().min(1).max(128).optional(),
     occurredAt: z.string().datetime().optional(),
     splitMethod: SplitMethodSchema.optional(),
     participantMemberIds: z.array(UuidSchema).min(1).optional(),
     exactAllocations: z.array(ExactAllocationSchema).min(1).optional(),
+    items: z.array(TransactionItemInputSchema).max(100).optional(),
   })
   .superRefine((data, ctx) => {
     if (!data.walletId && !data.useDefaultWallet) {
@@ -109,6 +119,7 @@ export const TransactionDtoSchema = z
     totalAmountIdr: PositiveIdrSchema,
     personalShareIdr: NonNegativeIdrSchema,
     note: z.string().nullable(),
+    receiptUrl: z.string().nullable().optional(),
     source: TransactionSourceSchema,
     idempotencyKey: z.string().nullable(),
     occurredAt: z.string(),
@@ -181,3 +192,59 @@ export const ImportTransactionsResponseSchema = z
     transactions: z.array(TransactionDtoSchema),
   })
   .openapi('ImportTransactionsResponse');
+
+export const TransactionIdParamSchema = z.object({
+  id: UuidSchema,
+});
+
+export const TransactionItemDtoSchema = z
+  .object({
+    id: UuidSchema,
+    name: z.string(),
+    quantity: z.number().int(),
+    unitPriceIdr: NonNegativeIdrSchema,
+    subtotalIdr: PositiveIdrSchema,
+    assignedMemberId: UuidSchema.nullable(),
+    assignedMemberName: z.string().nullable(),
+    sortOrder: z.number().int(),
+  })
+  .openapi('TransactionItem');
+
+export const TransactionSplitDetailDtoSchema = z
+  .object({
+    id: UuidSchema,
+    creditorMemberId: UuidSchema,
+    creditorName: z.string(),
+    debtorMemberId: UuidSchema,
+    debtorName: z.string(),
+    owedAmountIdr: PositiveIdrSchema,
+    paidAmountIdr: NonNegativeIdrSchema,
+    status: z.enum(['unpaid', 'partial', 'settled']),
+  })
+  .openapi('TransactionSplitDetail');
+
+export const PaymentAccountDetailsSchema = z
+  .object({
+    rawText: z.string().nullable(),
+    bankName: z.string().nullable(),
+    accountNumber: z.string().nullable(),
+    accountHolder: z.string().nullable(),
+  })
+  .openapi('PaymentAccountDetails');
+
+export const TransactionDetailResponseSchema = z
+  .object({
+    transaction: TransactionDtoSchema,
+    group: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+    wallet: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+    category: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+    payer: z.object({
+      memberId: UuidSchema.nullable(),
+      displayName: z.string(),
+    }),
+    payerPaymentAccount: PaymentAccountDetailsSchema,
+    items: z.array(TransactionItemDtoSchema),
+    splits: z.array(TransactionSplitDetailDtoSchema),
+    viewerMemberId: UuidSchema.nullable(),
+  })
+  .openapi('TransactionDetailResponse');

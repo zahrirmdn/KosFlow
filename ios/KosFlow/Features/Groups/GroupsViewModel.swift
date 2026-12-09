@@ -132,9 +132,11 @@ final class GroupDetailViewModel {
         walletId: String,
         totalAmountIdr: Int64,
         note: String?,
+        receiptUrl: String? = nil,
         splitMethod: SplitMethod,
         participantMemberIds: [String],
-        exactAllocations: [ExactAllocationRequest]
+        exactAllocations: [ExactAllocationRequest],
+        items: [TransactionItemInputRequest]? = nil
     ) async -> Bool {
         errorMessage = nil
         do {
@@ -147,12 +149,14 @@ final class GroupDetailViewModel {
                 groupId: group.id,
                 totalAmountIdr: totalAmountIdr,
                 note: note?.isEmpty == true ? nil : note,
+                receiptUrl: receiptUrl,
                 source: .app,
                 idempotencyKey: UUID().uuidString,
                 occurredAt: nil,
                 splitMethod: splitMethod,
                 participantMemberIds: splitMethod == .equal ? participantMemberIds : nil,
-                exactAllocations: splitMethod == .exact ? exactAllocations : nil
+                exactAllocations: splitMethod == .exact ? exactAllocations : nil,
+                items: (items?.isEmpty == false) ? items : nil
             )
             _ = try await APIClient.shared.createTransaction(request)
             await load()

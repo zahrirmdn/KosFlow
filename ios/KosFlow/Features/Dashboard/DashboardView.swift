@@ -17,6 +17,7 @@ struct DashboardView: View {
     @State private var showBudgetLimitSheet = false
     @State private var showPendingSheet = false
     @State private var showQuickVerifySheet = false
+    @State private var showActiveDebtsSheet = false
     @State private var billToPay: RecurringBillDTO?
 
     private var firstName: String {
@@ -140,6 +141,17 @@ struct DashboardView: View {
             }) {
                 QuickVerifyOCRSheet(wallets: viewModel.wallets)
             }
+            .sheet(isPresented: $showActiveDebtsSheet, onDismiss: {
+                Task { await viewModel.load() }
+            }) {
+                ActiveDebtsSheet(
+                    groups: viewModel.groups,
+                    currentUserId: session.userId,
+                    onPaid: {
+                        Task { await viewModel.load() }
+                    }
+                )
+            }
             .sheet(item: $billToPay) { bill in
                 PayBillSheet(
                     bill: bill,
@@ -259,24 +271,44 @@ struct DashboardView: View {
                         : KosFlowColors.textPrimary
                 )
 
-                insetStatTile(
-                    title: "Utang Aktif",
-                    amountIdr: viewModel.summary?.totalPayableIdr ?? 0,
-                    amountColor: (viewModel.summary?.totalPayableIdr ?? 0) > 0
-                        ? KosFlowColors.semanticDanger
-                        : KosFlowColors.textPrimary
-                )
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showActiveDebtsSheet = true
+                } label: {
+                    insetStatTile(
+                        title: "Utang Aktif",
+                        amountIdr: viewModel.summary?.totalPayableIdr ?? 0,
+                        amountColor: (viewModel.summary?.totalPayableIdr ?? 0) > 0
+                            ? KosFlowColors.semanticDanger
+                            : KosFlowColors.textPrimary,
+                        showChevron: (viewModel.summary?.totalPayableIdr ?? 0) > 0
+                    )
+                }
+                .buttonStyle(.plain)
             }
         }
         .kosFlowCard(radius: 26, padding: 20)
     }
 
-    private func insetStatTile(title: String, amountIdr: Int64, amountColor: Color) -> some View {
+    private func insetStatTile(
+        title: String,
+        amountIdr: Int64,
+        amountColor: Color,
+        showChevron: Bool = false
+    ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(KosFlowColors.textSecondary)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .lineLimit(1)
+
+                if showChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.semanticDanger)
+                }
+            }
 
             Text(RupiahFormatter.string(from: amountIdr, hidden: isBalanceHidden))
                 .font(.system(size: 18, weight: .bold))

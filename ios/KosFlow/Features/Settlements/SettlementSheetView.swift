@@ -5,6 +5,11 @@ struct SettlementSheetView: View {
     @Environment(\.dismiss) private var dismiss
     let viewModel: GroupDetailViewModel
     let currentUserId: String?
+    var prefilledFromMemberId: String? = nil
+    var prefilledToMemberId: String? = nil
+    var prefilledAmountIdr: Int64? = nil
+    var prefilledCreditorAccountInfo: String? = nil
+    var onSubmitted: (() -> Void)? = nil
 
     @State private var fromMemberId: String = ""
     @State private var toMemberId: String = ""
@@ -19,6 +24,7 @@ struct SettlementSheetView: View {
     @State private var settlementToReject: PendingSettlementTarget?
     @State private var localError: String?
     @State private var isWorking = false
+    @State private var copiedCreditorAccount = false
 
     struct PendingSettlementTarget: Identifiable {
         let id: String
@@ -200,6 +206,56 @@ struct SettlementSheetView: View {
                 amountText: $amountText
             )
 
+            // 3b. Rekening Tujuan Pentalang (1-Tap Copy)
+            if let creditorAccountText = resolvedCreditorAccountInfo, !creditorAccountText.isEmpty {
+                let creditorName = activeMembers.first(where: { $0.memberId == toMemberId })?.displayName ?? "Penerima"
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(KosFlowColors.accentPrimary.opacity(0.12))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: "building.columns.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.accentPrimary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Rekening Tujuan \(creditorName)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                        Text(creditorAccountText)
+                            .font(.system(size: 14, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(KosFlowColors.textPrimary)
+                            .lineLimit(2)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        UIPasteboard.general.string = copyableAccountNumber(from: creditorAccountText)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        copiedCreditorAccount = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedCreditorAccount = false
+                        }
+                    } label: {
+                        Label(copiedCreditorAccount ? "Tersalin" : "Salin", systemImage: copiedCreditorAccount ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(copiedCreditorAccount ? KosFlowColors.semanticSuccess : KosFlowColors.accentPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill((copiedCreditorAccount ? KosFlowColors.semanticSuccess : KosFlowColors.accentPrimary).opacity(0.12))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .kosFlowCard(radius: 20, padding: 16)
+            }
+
             // 4. Member, Wallet & Note Card
             VStack(alignment: .leading, spacing: 14) {
                 memberChipSelector(
@@ -246,13 +302,20 @@ struct SettlementSheetView: View {
             .kosFlowCard(radius: 20, padding: 16)
         }
         .onAppear {
-            if fromMemberId.isEmpty {
+            if let prefilledFromMemberId, !prefilledFromMemberId.isEmpty {
+                fromMemberId = prefilledFromMemberId
+            } else if fromMemberId.isEmpty {
                 fromMemberId = activeMembers.first(where: { $0.userId == currentUserId })?.memberId
                     ?? activeMembers.first?.memberId
                     ?? ""
             }
-            if toMemberId.isEmpty || toMemberId == fromMemberId {
+            if let prefilledToMemberId, !prefilledToMemberId.isEmpty, prefilledToMemberId != fromMemberId {
+                toMemberId = prefilledToMemberId
+            } else if toMemberId.isEmpty || toMemberId == fromMemberId {
                 toMemberId = activeMembers.first(where: { $0.memberId != fromMemberId })?.memberId ?? ""
+            }
+            if let prefilledAmountIdr, prefilledAmountIdr > 0, amountText.isEmpty {
+                amountText = String(prefilledAmountIdr)
             }
             if selectedToWalletId.isEmpty {
                 selectedToWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id ?? ""
@@ -359,6 +422,26 @@ struct SettlementSheetView: View {
         }
     }
 
+    private var resolvedCreditorAccountInfo: String? {
+        if let memberAccount = activeMembers.first(where: { $0.memberId == toMemberId })?.paymentAccountInfo,
+           !memberAccount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return memberAccount
+        }
+        if toMemberId == prefilledToMemberId,
+           let prefilled = prefilledCreditorAccountInfo,
+           !prefilled.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return prefilled
+        }
+        return nil
+    }
+
+    private func copyableAccountNumber(from raw: String) -> String {
+        if let range = raw.range(of: #"\d[\d\s-]{4,}\d"#, options: .regularExpression) {
+            return raw[range].filter(\.isNumber)
+        }
+        return raw
+    }
+
     private func submitSettlement() async {
         guard let amountIdr = Int64(amountText), amountIdr > 0 else { return }
         localError = nil
@@ -375,6 +458,7 @@ struct SettlementSheetView: View {
         isWorking = false
         if created != nil {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+            onSubmitted?()
             dismiss()
         }
     }

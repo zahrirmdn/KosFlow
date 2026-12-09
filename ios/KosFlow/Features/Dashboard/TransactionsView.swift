@@ -41,11 +41,30 @@ struct TransactionsView: View {
                                 GroupedTransactionSectionHeader(title: dateGroup.title)
 
                                 ForEach(Array(dateGroup.items.enumerated()), id: \.element.id) { index, tx in
-                                    KosFlowTransactionRow(
-                                        transaction: tx,
-                                        isBalanceHidden: isBalanceHidden,
-                                        walletName: walletName(for: tx.walletId)
-                                    )
+                                    if tx.type == .groupSplit {
+                                        NavigationLink {
+                                            SplitTransactionDetailView(
+                                                transactionId: tx.id,
+                                                currentUserId: nil,
+                                                onSettlementSubmitted: {
+                                                    Task { await viewModel.load() }
+                                                }
+                                            )
+                                        } label: {
+                                            KosFlowTransactionRow(
+                                                transaction: tx,
+                                                isBalanceHidden: isBalanceHidden,
+                                                walletName: walletName(for: tx.walletId)
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                    } else {
+                                        KosFlowTransactionRow(
+                                            transaction: tx,
+                                            isBalanceHidden: isBalanceHidden,
+                                            walletName: walletName(for: tx.walletId)
+                                        )
+                                    }
 
                                     if index < dateGroup.items.count - 1 {
                                         Rectangle()

@@ -187,6 +187,14 @@ struct ExactAllocationRequest: Codable, Sendable {
     let amountIdr: Int64
 }
 
+struct TransactionItemInputRequest: Codable, Sendable, Hashable {
+    let name: String
+    let quantity: Int
+    let unitPriceIdr: Int64
+    let subtotalIdr: Int64
+    let assignedMemberId: String?
+}
+
 struct CreateTransactionRequest: Codable, Sendable {
     let type: TransactionType
     let walletId: String?
@@ -196,12 +204,50 @@ struct CreateTransactionRequest: Codable, Sendable {
     let groupId: String?
     let totalAmountIdr: Int64
     let note: String?
+    let receiptUrl: String?
     let source: TransactionSource
     let idempotencyKey: String?
     let occurredAt: String?
     let splitMethod: SplitMethod?
     let participantMemberIds: [String]?
     let exactAllocations: [ExactAllocationRequest]?
+    let items: [TransactionItemInputRequest]?
+
+    init(
+        type: TransactionType,
+        walletId: String?,
+        useDefaultWallet: Bool,
+        toWalletId: String?,
+        categoryId: String?,
+        groupId: String?,
+        totalAmountIdr: Int64,
+        note: String?,
+        receiptUrl: String? = nil,
+        source: TransactionSource,
+        idempotencyKey: String?,
+        occurredAt: String?,
+        splitMethod: SplitMethod?,
+        participantMemberIds: [String]?,
+        exactAllocations: [ExactAllocationRequest]?,
+        items: [TransactionItemInputRequest]? = nil
+    ) {
+        self.type = type
+        self.walletId = walletId
+        self.useDefaultWallet = useDefaultWallet
+        self.toWalletId = toWalletId
+        self.categoryId = categoryId
+        self.groupId = groupId
+        self.totalAmountIdr = totalAmountIdr
+        self.note = note
+        self.receiptUrl = receiptUrl
+        self.source = source
+        self.idempotencyKey = idempotencyKey
+        self.occurredAt = occurredAt
+        self.splitMethod = splitMethod
+        self.participantMemberIds = participantMemberIds
+        self.exactAllocations = exactAllocations
+        self.items = items
+    }
 }
 
 struct TransactionDTO: Codable, Sendable, Identifiable, Hashable {
@@ -215,6 +261,7 @@ struct TransactionDTO: Codable, Sendable, Identifiable, Hashable {
     let totalAmountIdr: Int64
     let personalShareIdr: Int64
     let note: String?
+    let receiptUrl: String?
     let source: TransactionSource
     let idempotencyKey: String?
     let occurredAt: String
@@ -319,6 +366,7 @@ struct MemberBalanceDTO: Codable, Sendable, Identifiable, Hashable {
     let displayName: String
     let isGuest: Bool
     let isActive: Bool
+    let paymentAccountInfo: String?
     let netBalanceIdr: Int64
 }
 
@@ -858,4 +906,57 @@ struct PresignUploadResponse: Codable, Sendable {
     let objectKey: String
     let publicUrl: String?
     let expiresInSeconds: Int
+}
+
+// MARK: - Fase 4 (v2.1): Transaction Detail & Itemized Split
+
+struct NamedIdDTO: Codable, Sendable, Hashable {
+    let id: String
+    let name: String
+}
+
+struct TransactionPayerInfoDTO: Codable, Sendable, Hashable {
+    let memberId: String?
+    let displayName: String
+}
+
+struct PaymentAccountDetailsDTO: Codable, Sendable, Hashable {
+    let rawText: String?
+    let bankName: String?
+    let accountNumber: String?
+    let accountHolder: String?
+}
+
+struct TransactionItemDTO: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let quantity: Int
+    let unitPriceIdr: Int64
+    let subtotalIdr: Int64
+    let assignedMemberId: String?
+    let assignedMemberName: String?
+    let sortOrder: Int
+}
+
+struct TransactionSplitDetailDTO: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let creditorMemberId: String
+    let creditorName: String
+    let debtorMemberId: String
+    let debtorName: String
+    let owedAmountIdr: Int64
+    let paidAmountIdr: Int64
+    let status: SplitStatus
+}
+
+struct TransactionDetailResponse: Codable, Sendable {
+    let transaction: TransactionDTO
+    let group: NamedIdDTO?
+    let wallet: NamedIdDTO?
+    let category: NamedIdDTO?
+    let payer: TransactionPayerInfoDTO
+    let payerPaymentAccount: PaymentAccountDetailsDTO
+    let items: [TransactionItemDTO]
+    let splits: [TransactionSplitDetailDTO]
+    let viewerMemberId: String?
 }

@@ -44,6 +44,9 @@
 		A40000000000000000000003 /* BiometricLockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000003 /* BiometricLockView.swift */; };
 		A40000000000000000000004 /* ImageUploadService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000004 /* ImageUploadService.swift */; };
 		A40000000000000000000005 /* ProfileManagementSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000005 /* ProfileManagementSheets.swift */; };
+		A50000000000000000000001 /* ReceiptItemScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000000000000000000001 /* ReceiptItemScanner.swift */; };
+		A50000000000000000000002 /* SplitTransactionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000000000000000000002 /* SplitTransactionDetailView.swift */; };
+		A50000000000000000000003 /* ActiveDebtsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000000000000000000003 /* ActiveDebtsSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -87,6 +90,9 @@
 		B40000000000000000000003 /* BiometricLockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BiometricLockView.swift"; sourceTree = "<group>"; };
 		B40000000000000000000004 /* ImageUploadService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImageUploadService.swift"; sourceTree = "<group>"; };
 		B40000000000000000000005 /* ProfileManagementSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileManagementSheets.swift"; sourceTree = "<group>"; };
+		B50000000000000000000001 /* ReceiptItemScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReceiptItemScanner.swift"; sourceTree = "<group>"; };
+		B50000000000000000000002 /* SplitTransactionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SplitTransactionDetailView.swift"; sourceTree = "<group>"; };
+		B50000000000000000000003 /* ActiveDebtsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ActiveDebtsSheet.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -189,6 +195,7 @@
 		858964B697BCC252A5DCF6C3 /* OCR */ = {
 			isa = PBXGroup;
 			children = (
+				B50000000000000000000001 /* ReceiptItemScanner.swift */,
 				818EF99365864220F4A3A993 /* TransferOCRParser.swift */,
 			);
 			path = "OCR";
@@ -259,6 +266,7 @@
 		F1EB4C128DD3C7054B08640B /* Dashboard */ = {
 			isa = PBXGroup;
 			children = (
+				B50000000000000000000003 /* ActiveDebtsSheet.swift */,
 				E42AE96CBC5ECE18AB6FA387 /* DashboardView.swift */,
 				5FAD0B9424CCA619CA158913 /* DashboardViewModel.swift */,
 				4FB661A3E9DE1EEA9D93E97A /* TransactionsView.swift */,
@@ -273,6 +281,7 @@
 				A4E4BBF79F8CCA21605DC30B /* GroupDetailView.swift */,
 				0806A881B982230303B39C99 /* GroupsView.swift */,
 				5344A755FDD3B3AC4C9EA616 /* GroupsViewModel.swift */,
+				B50000000000000000000002 /* SplitTransactionDetailView.swift */,
 			);
 			path = "Groups";
 			sourceTree = "<group>";
@@ -406,6 +415,9 @@
 				A40000000000000000000003 /* BiometricLockView.swift in Sources */,
 				A40000000000000000000004 /* ImageUploadService.swift in Sources */,
 				A40000000000000000000005 /* ProfileManagementSheets.swift in Sources */,
+				A50000000000000000000001 /* ReceiptItemScanner.swift in Sources */,
+				A50000000000000000000002 /* SplitTransactionDetailView.swift in Sources */,
+				A50000000000000000000003 /* ActiveDebtsSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

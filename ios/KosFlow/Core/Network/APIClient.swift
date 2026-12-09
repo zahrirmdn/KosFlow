@@ -178,6 +178,13 @@ final class APIClient: Sendable {
         )
     }
 
+    func fetchTransactionDetail(id: String) async throws -> TransactionDetailResponse {
+        try await request(
+            method: "GET",
+            path: "/transactions/\(id)"
+        )
+    }
+
     func fetchDashboardSummary(month: String? = nil) async throws -> DashboardSummaryDTO {
         var queryItems: [URLQueryItem] = []
         if let month {

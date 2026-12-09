@@ -477,7 +477,7 @@ final class APIClient: Sendable {
         )
     }
 
-    // MARK: - Fase 3 (v2.0): Profile, Account Deletion, CSV Export/Import, R2 Presign
+    // MARK: - Fase 3 (v2.0): Profile, Account Deletion, R2 Presign
 
     func fetchMe() async throws -> UserDTO {
         try await request(method: "GET", path: "/auth/me")
@@ -489,10 +489,6 @@ final class APIClient: Sendable {
 
     func deleteAccount() async throws -> DeleteAccountResponse {
         try await request(method: "DELETE", path: "/auth/account")
-    }
-
-    func importTransactions(_ payload: ImportTransactionsRequest) async throws -> ImportTransactionsResponse {
-        try await request(method: "POST", path: "/transactions/import", body: payload)
     }
 
     func presignUpload(
@@ -509,50 +505,6 @@ final class APIClient: Sendable {
                 filename: filename
             )
         )
-    }
-
-    func exportTransactionsCSV(month: String? = nil) async throws -> String {
-        guard var components = URLComponents(string: baseURLString + "/transactions/export") else {
-            throw APIClientError.invalidURL
-        }
-        if let month {
-            components.queryItems = [URLQueryItem(name: "month", value: month)]
-        }
-        guard let url = components.url else {
-            throw APIClientError.invalidURL
-        }
-        guard let token = keychain.getAccessToken(), !token.isEmpty else {
-            throw APIClientError.unauthorized
-        }
-
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "GET"
-        urlRequest.timeoutInterval = 20
-        urlRequest.setValue("text/csv", forHTTPHeaderField: "Accept")
-        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
-        let (data, response) = try await session.data(for: urlRequest)
-        guard let http = response as? HTTPURLResponse else {
-            throw APIClientError.networkError("Respons HTTP tidak valid.")
-        }
-        if http.statusCode == 401 {
-            throw APIClientError.unauthorized
-        }
-        guard (200...299).contains(http.statusCode) else {
-            if let apiErr = try? JSONDecoder().decode(APIErrorResponse.self, from: data) {
-                throw APIClientError.serverError(
-                    statusCode: http.statusCode,
-                    code: apiErr.error,
-                    message: apiErr.message
-                )
-            }
-            throw APIClientError.serverError(
-                statusCode: http.statusCode,
-                code: "ExportError",
-                message: "Gagal mengekspor CSV (status \(http.statusCode))."
-            )
-        }
-        return String(data: data, encoding: .utf8) ?? ""
     }
 
     // MARK: - Core Request Engine

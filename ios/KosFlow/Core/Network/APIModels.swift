@@ -831,69 +831,7 @@ struct ContributeGoalResponse: Codable, Sendable {
     let idempotentReplay: Bool
 }
 
-// MARK: - Fase 3 (v2.0): CSV Import & Cloudflare R2 Uploads
-
-struct ImportTransactionRowRequest: Codable, Sendable, Identifiable {
-    var id: String { "\(occurredAt)-\(type)-\(amountIdr)-\(note ?? "")-\(rowIndex ?? 0)" }
-    let rowIndex: Int?
-    let occurredAt: String
-    let type: String
-    let amountIdr: Int64
-    let walletId: String?
-    let walletName: String?
-    let categoryId: String?
-    let categoryName: String?
-    let note: String?
-
-    enum CodingKeys: String, CodingKey {
-        case occurredAt, type, amountIdr, walletId, walletName, categoryId, categoryName, note
-    }
-
-    init(
-        rowIndex: Int? = nil,
-        occurredAt: String,
-        type: String,
-        amountIdr: Int64,
-        walletId: String? = nil,
-        walletName: String? = nil,
-        categoryId: String? = nil,
-        categoryName: String? = nil,
-        note: String? = nil
-    ) {
-        self.rowIndex = rowIndex
-        self.occurredAt = occurredAt
-        self.type = type
-        self.amountIdr = amountIdr
-        self.walletId = walletId
-        self.walletName = walletName
-        self.categoryId = categoryId
-        self.categoryName = categoryName
-        self.note = note
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.rowIndex = nil
-        self.occurredAt = try c.decode(String.self, forKey: .occurredAt)
-        self.type = try c.decode(String.self, forKey: .type)
-        self.amountIdr = try c.decode(Int64.self, forKey: .amountIdr)
-        self.walletId = try c.decodeIfPresent(String.self, forKey: .walletId)
-        self.walletName = try c.decodeIfPresent(String.self, forKey: .walletName)
-        self.categoryId = try c.decodeIfPresent(String.self, forKey: .categoryId)
-        self.categoryName = try c.decodeIfPresent(String.self, forKey: .categoryName)
-        self.note = try c.decodeIfPresent(String.self, forKey: .note)
-    }
-}
-
-struct ImportTransactionsRequest: Codable, Sendable {
-    let defaultWalletId: String?
-    let rows: [ImportTransactionRowRequest]
-}
-
-struct ImportTransactionsResponse: Codable, Sendable {
-    let importedCount: Int
-    let transactions: [TransactionDTO]
-}
+// MARK: - Fase 3 (v2.0): Cloudflare R2 Uploads
 
 struct PresignUploadRequest: Codable, Sendable {
     let contentType: String

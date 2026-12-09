@@ -1,6 +1,5 @@
 import LocalAuthentication
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ProfileView: View {
     let session: SessionViewModel
@@ -18,17 +17,6 @@ struct ProfileView: View {
     @State private var showBackendConfigSheet = false
     @State private var showSignOutAlert = false
     @State private var showDeleteAccountSheet = false
-
-    // Data & Portabilitas (CSV)
-    @State private var isExportingCSV = false
-    @State private var exportedCSVFileURL: URL?
-    @State private var showCSVShareSheet = false
-    @State private var showCSVFileImporter = false
-    @State private var importedCSVRows: [ImportTransactionRowRequest] = []
-    @State private var importedWallets: [WalletDTO] = []
-    @State private var showCSVImportPreview = false
-    @State private var portabilityFeedback: String?
-    @State private var portabilityError: String?
 
     @StateObject private var biometricLock = BiometricLockManager()
     @State private var biometricErrorMessage: String?
@@ -60,7 +48,7 @@ struct ProfileView: View {
                     accountHeroCard
                     financeSection
                     privacySecuritySection
-                    integrationsDataSection
+                    integrationsSection
                     advancedSection
                     signOutCard
                     deleteAccountTextButton
@@ -101,29 +89,8 @@ struct ProfileView: View {
                     activeServerURL = updatedURL
                 }
             }
-            .sheet(isPresented: $showCSVShareSheet) {
-                if let url = exportedCSVFileURL {
-                    ActivityShareSheet(activityItems: [url])
-                }
-            }
-            .sheet(isPresented: $showCSVImportPreview) {
-                CSVImportPreviewSheet(
-                    rows: importedCSVRows,
-                    wallets: importedWallets
-                ) { importedCount in
-                    portabilityError = nil
-                    portabilityFeedback = "Berhasil mengimpor \(importedCount) transaksi ke dompet Anda."
-                }
-            }
             .sheet(isPresented: $showDeleteAccountSheet) {
                 DeleteAccountSheet(session: session)
-            }
-            .fileImporter(
-                isPresented: $showCSVFileImporter,
-                allowedContentTypes: [.commaSeparatedText, .plainText],
-                allowsMultipleSelection: false
-            ) { result in
-                handleCSVFileImport(result)
             }
             .alert("Keluar dari KosFlow?", isPresented: $showSignOutAlert) {
                 Button("Batal", role: .cancel) {}
@@ -294,69 +261,23 @@ struct ProfileView: View {
         return context.biometryType == .touchID ? "Kunci dengan Touch ID" : "Kunci dengan Face ID"
     }
 
-    // MARK: - d. Integrasi & Data
+    // MARK: - d. Integrasi
 
-    private var integrationsDataSection: some View {
+    private var integrationsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionHeader("Integrasi & Data")
+            sectionHeader("Integrasi")
 
-            VStack(spacing: 0) {
-                ProfileSettingRow(
-                    icon: "sparkles",
-                    iconTint: KosFlowColors.semanticWarning,
-                    title: "Apple Shortcuts & Siri",
-                    subtitle: "Catat transaksi & OCR bukti transfer"
-                ) {
-                    showShortcutsSheet = true
-                }
-
-                ProfileInsetDivider()
-
-                ProfileSettingRow(
-                    icon: "square.and.arrow.up",
-                    iconTint: KosFlowColors.accentPrimary,
-                    title: "Ekspor Transaksi (CSV)",
-                    showChevron: !isExportingCSV,
-                    trailing: {
-                        if isExportingCSV {
-                            ProgressView()
-                        }
-                    },
-                    action: {
-                        guard !isExportingCSV else { return }
-                        Task { await exportCSV() }
-                    }
-                )
-
-                ProfileInsetDivider()
-
-                ProfileSettingRow(
-                    icon: "square.and.arrow.down",
-                    iconTint: KosFlowColors.semanticSuccess,
-                    title: "Impor Transaksi (CSV)"
-                ) {
-                    portabilityError = nil
-                    portabilityFeedback = nil
-                    showCSVFileImporter = true
-                }
+            ProfileSettingRow(
+                icon: "sparkles",
+                iconTint: KosFlowColors.semanticWarning,
+                title: "Apple Shortcuts & Siri",
+                subtitle: "Catat transaksi & OCR bukti transfer"
+            ) {
+                showShortcutsSheet = true
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 5)
             .kosFlowCard(radius: 22, padding: 0)
-
-            if let portabilityFeedback {
-                Label(portabilityFeedback, systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(KosFlowColors.semanticSuccess)
-                    .padding(.horizontal, 4)
-            }
-
-            if let portabilityError {
-                Label(portabilityError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(KosFlowColors.semanticDanger)
-                    .padding(.horizontal, 4)
-            }
         }
     }
 
@@ -428,56 +349,5 @@ struct ProfileView: View {
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(KosFlowColors.textSecondary)
             .padding(.horizontal, 4)
-    }
-
-    // MARK: - CSV Handlers
-
-    private func exportCSV() async {
-        portabilityError = nil
-        portabilityFeedback = nil
-        isExportingCSV = true
-        defer { isExportingCSV = false }
-
-        do {
-            let csvContent = try await APIClient.shared.exportTransactionsCSV()
-            let fileURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("kosflow-transaksi.csv")
-            try csvContent.write(to: fileURL, atomically: true, encoding: .utf8)
-            exportedCSVFileURL = fileURL
-            showCSVShareSheet = true
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        } catch {
-            portabilityError = error.localizedDescription
-        }
-    }
-
-    private func handleCSVFileImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let err):
-            portabilityError = err.localizedDescription
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            let didAccess = url.startAccessingSecurityScopedResource()
-            defer {
-                if didAccess { url.stopAccessingSecurityScopedResource() }
-            }
-
-            do {
-                let text = try String(contentsOf: url, encoding: .utf8)
-                let parsed = CSVImportParser.parse(csvText: text)
-                guard !parsed.isEmpty else {
-                    portabilityError = "File CSV kosong atau tidak memiliki baris transaksi valid."
-                    return
-                }
-                Task {
-                    let wallets = (try? await APIClient.shared.fetchWallets().filter { !$0.isArchived }) ?? []
-                    importedWallets = wallets
-                    importedCSVRows = parsed
-                    showCSVImportPreview = true
-                }
-            } catch {
-                portabilityError = "Gagal membaca file CSV: \(error.localizedDescription)"
-            }
-        }
     }
 }

@@ -147,3 +147,37 @@ export const DashboardSummaryResponseSchema = z
     totalPayableIdr: NonNegativeIdrSchema,
   })
   .openapi('DashboardSummaryResponse');
+
+export const ExportTransactionsQuerySchema = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/, 'Format bulan harus YYYY-MM')
+    .optional(),
+});
+
+export const ImportTransactionRowSchema = z
+  .object({
+    occurredAt: z.string().trim().min(1),
+    type: z.enum(['income', 'expense']),
+    amountIdr: PositiveIdrSchema,
+    walletId: UuidSchema.optional(),
+    walletName: z.string().trim().max(120).optional(),
+    categoryId: UuidSchema.optional(),
+    categoryName: z.string().trim().max(120).optional(),
+    note: z.string().trim().max(500).nullable().optional(),
+  })
+  .openapi('ImportTransactionRow');
+
+export const ImportTransactionsSchema = z
+  .object({
+    defaultWalletId: UuidSchema.optional(),
+    rows: z.array(ImportTransactionRowSchema).min(1).max(500),
+  })
+  .openapi('ImportTransactionsRequest');
+
+export const ImportTransactionsResponseSchema = z
+  .object({
+    importedCount: z.number().int().nonnegative(),
+    transactions: z.array(TransactionDtoSchema),
+  })
+  .openapi('ImportTransactionsResponse');

@@ -9,7 +9,8 @@ import {
   transactions,
   wallets,
 } from '../db/schema.js';
-import { getMonthRangeWib } from './budget.service.js';
+import { getBillingCycleRange } from '../lib/date-cycle.js';
+import { getUserPaydayDay } from './account.service.js';
 import { AppError } from './errors.js';
 
 export type GoalStatus = 'not_started' | 'in_progress' | 'completed' | 'paused';
@@ -143,7 +144,8 @@ function serializeGoal(
 }
 
 export async function getGoalsTrackerOverview(userId: string, monthParam?: string) {
-  const { periodMonth, start, end } = getMonthRangeWib(monthParam);
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth, start, end } = getBillingCycleRange(monthParam, paydayDay);
 
   const [goalRows, userWallets, savingCategories, monthlySavingContribAgg] = await Promise.all([
     db

@@ -121,10 +121,10 @@ Dokumen ini menjadi acuan visual dan interaksi tunggal bagi pengembangan antarmu
    * Di dalam `GroupDetailView`: kartu **Debt Simplification** ("Siapa bayar siapa paling ringkas") + daftar **Rich Status Cards** untuk patungan & pelunasan `Pending` (dengan aksi Konfirmasi / Tolak).
 4. **Tab 4 — Profil (`ProfileView`)**:
    * Info akun & kartu **Rekening Tujuan Transfer** (otomatis terlampir saat *Share WA*).
-   * Panduan singkat 1-tap aktivasi **Apple Shortcuts** (*Catat Keuangan* & *Verifikasi Bukti Transfer OCR*).
+   * Kartu **Tanggal Awal Siklus Anggaran (Gajian)** (1–28), **Data & Portabilitas** (Ekspor CSV & Impor CSV via `CSVImportPreviewSheet`), **Keamanan Biometrik** (Face ID / Touch ID), panduan **Apple Shortcuts**, koneksi backend, dan tombol **Hapus Akun** (`DeleteAccountSheet`).
    * Preferensi tampilan (Hide Balance default) & tombol Keluar.
 
-### 4.1 Layar Turunan v1.2 (Tanpa Tab Tambahan)
+### 4.1 Layar Turunan v1.2 & v1.3 (Tanpa Tab Tambahan)
 
 1. **Perencanaan & Analitik (`BudgetAnalyticsView`)**:
    * Pemilih bulan (`YYYY-MM`), kartu **Ringkasan Arus Kas 5-Bucket** (Rollover Saldo Awal + 5 bucket *Expected vs Actual* dengan `StripedProgressBar`), sheet atur target anggaran per kategori (`EditCategoryBudgetSheet`), serta seksi **Pengeluaran Terbesar (Top Spending Categories)** berbasis `personalShareIdr` dan proporsi persentase.
@@ -140,4 +140,5 @@ Dokumen ini menjadi acuan visual dan interaksi tunggal bagi pengembangan antarmu
 * **Haptic Feedback**: Gunakan `UIImpactFeedbackGenerator(style: .light)` saat ganti tab pada *Floating Pill Tab Bar* dan `UINotificationFeedbackGenerator().notificationOccurred(.success)` saat transaksi, pembayaran tagihan, atau pelunasan berhasil disimpan.
 * **Notifikasi Lokal H-1**: `BillNotificationManager` menjadwalkan pengingat lokal pukul 09:00 sehari sebelum jatuh tempo (`UNUserNotificationCenter`) untuk tagihan aktif yang belum lunas bulan ini dan membatalkannya otomatis setelah lunas.
 * **Privacy Toggle**: State `isBalanceHidden` disimpan di `@AppStorage("isBalanceHidden")` sehingga menyembunyikan saldo (`Rp ••••••`) konsisten di seluruh layar.
+* **Mode Offline & Biometric Lock**: Saat API gagal dan cache `SwiftData` tersedia, tampilkan banner halus `"Mode Offline — Menampilkan data terakhir"` (`semanticWarning` lembut di atas kartu) tanpa menghapus data di layar. Jika kunci biometrik aktif, tampilkan layar kunci Face ID / Touch ID di atas jendela aplikasi saat kembali dari background.
 * **Loading & Empty States**: Gunakan *shimmer/skeleton* halus saat memuat data (termasuk saat *cold start* Neon) dan *empty state* dengan 1 tombol aksi jelas saat dompet, tagihan, atau grup masih kosong.

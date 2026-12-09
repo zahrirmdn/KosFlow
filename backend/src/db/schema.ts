@@ -62,16 +62,22 @@ export const settlementStatusEnum = pgEnum('settlement_status', [
 // 1. users
 // ============================================================================
 
-export const users = pgTable('users', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  name: text('name').notNull(),
-  email: text('email').unique(),
-  passwordHash: text('password_hash'),
-  appleSub: text('apple_sub').unique(),
-  avatarUrl: text('avatar_url'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    name: text('name').notNull(),
+    email: text('email').unique(),
+    passwordHash: text('password_hash'),
+    appleSub: text('apple_sub').unique(),
+    avatarUrl: text('avatar_url'),
+    paydayDay: integer('payday_day').notNull().default(1),
+    paymentAccountInfo: text('payment_account_info'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [check('users_payday_day_bounds_chk', sql`${t.paydayDay} >= 1 AND ${t.paydayDay} <= 28`)]
+);
 
 // ============================================================================
 // 2. wallets

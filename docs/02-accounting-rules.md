@@ -117,3 +117,22 @@ Setiap setoran dana (`POST /api/v1/goals/:id/contribute`) wajib berjalan di dala
    - `monthlySavingTargetIdr`: jumlah `category_budgets.expected_amount_idr` pada kategori ber-`bucket = 'savings'` di bulan tersebut.
    - `monthlySavingActualIdr`: jumlah `goal_contributions.amount_idr` pada rentang bulan WIB `YYYY-MM` (serta realisasi pos `savings` pada `budgets`).
    - `totalAccumulatedIdr`: jumlah `financial_goals.current_amount_idr` seluruh target milik user (kecuali status tidak aktif bila ada; mencakup semua `financial_goals` aktif milik user).
+
+## 8. Siklus Gajian (`payday_day`), Impor/Ekspor CSV & Penghapusan Akun (v2.0)
+
+### 8.1 Rentang Periode Berbasis `payday_day`
+- Setiap pengguna memiliki `users.payday_day` (`1..28`, default `1`).
+- Untuk `monthKey = YYYY-MM`:
+  - `start = YYYY-MM-<paydayDay>T00:00:00+07:00` (WIB)
+  - `end = <nextMonth(YYYY-MM)>-<paydayDay>T00:00:00+07:00` (WIB)
+  - Bila tanggal hari ini (WIB) berada sebelum `paydayDay`, siklus berjalan otomatis dipetakan ke bulan kalender sebelumnya (`resolveCurrentCycleMonthKey`).
+- Seluruh kalkulasi periode pada `/dashboard/summary`, `/budgets`, `/analytics/monthly`, `/goals`, dan `/transactions/export` menggunakan `getBillingCycleRange(monthKey, paydayDay)`.
+
+### 8.2 Impor CSV Atomik & Sanitasi Ekspor CSV
+- **Ekspor (`GET /api/v1/transactions/export`)**: Kolom `date,type,category,wallet,total_amount_idr,personal_share_idr,note`. Seluruh sel string yang diawali `=`, `+`, `-`, `@`, `\t`, atau `\r` disanitasi dengan prefiks kutip tunggal (`'`) untuk mencegah formula injection di Excel/Sheets.
+- **Impor (`POST /api/v1/transactions/import`)**: Maksimal 500 baris per batch dalam satu `db.transaction`. Memvalidasi tipe (`income` / `expense`), nominal integer positif (`BIGINT`), dompet milik user, dan memperbarui `wallets.balance_idr` secara atomik (`personalShareIdr = 0` untuk `income`, `personalShareIdr = totalAmountIdr` untuk `expense`).
+
+### 8.3 Penghapusan Akun & Anonimisasi Grup (`DELETE /api/v1/auth/account`)
+- Sebelum menghapus akun, backend menghitung `netBalanceIdr` user pada seluruh grup aktif.
+- Jika terdapat grup dengan `netBalanceIdr !== 0`, permintaan **wajib ditolak (`409 Conflict` / `UnsettledGroupBalance`)** disertai rincian grup yang belum lunas.
+- Jika seluruh saldo grup tepat `Rp0`, transaksi database atomik menganonimkan keanggotaan grup historis (`display_name = 'Mantan Anggota'`, `is_active = false`, `user_id = null`, `is_guest = true`), memindahkan atau membersihkan kepemilikan grup, lalu menghapus data privat (`goals`, `bills`, `budgets`, `transactions`, `wallets`, `categories`) dan akun `users`.

@@ -9,6 +9,8 @@ import {
   transactions,
   wallets,
 } from '../db/schema.js';
+import { getBillingCycleRange } from '../lib/date-cycle.js';
+import { getUserPaydayDay } from './account.service.js';
 import { AppError } from './errors.js';
 
 export type CategoryBucket = 'income' | 'expense' | 'bill' | 'debt' | 'savings';
@@ -386,7 +388,8 @@ export async function getMonthlyBudgetsSummary(
   userId: string,
   monthParam?: string
 ): Promise<FiveBucketSummaryResult> {
-  const { periodMonth, start, end } = getMonthRangeWib(monthParam);
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth, start, end } = getBillingCycleRange(monthParam, paydayDay);
 
   const [visibleCategories, activeWallets, budgetRows, txsInMonth, txsSinceStart, settlementsSinceStart] =
     await Promise.all([
@@ -509,7 +512,8 @@ export async function upsertMonthlyBudgets(
 }
 
 export async function getMonthlyTopSpendingAnalytics(userId: string, monthParam?: string) {
-  const { periodMonth, start, end } = getMonthRangeWib(monthParam);
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth, start, end } = getBillingCycleRange(monthParam, paydayDay);
 
   const [visibleCategories, txsInMonth] = await Promise.all([
     getUserVisibleCategories(userId),
@@ -539,7 +543,8 @@ export async function getMonthlyTopSpendingAnalytics(userId: string, monthParam?
 }
 
 export async function listRecurringBillsForMonth(userId: string, monthParam?: string) {
-  const { periodMonth } = getMonthRangeWib(monthParam);
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth } = getBillingCycleRange(monthParam, paydayDay);
 
   const [bills, payments, userWallets, visibleCategories] = await Promise.all([
     db
@@ -609,7 +614,8 @@ export async function payRecurringBill(input: {
   amountIdr?: number;
   note?: string;
 }) {
-  const targetMonthKey = input.monthKey ?? getTodayWib().monthKey;
+  const paydayDay = await getUserPaydayDay(input.userId);
+  const targetMonthKey = getBillingCycleRange(input.monthKey, paydayDay).periodMonth;
 
   try {
     return await db.transaction(async (tx: DbTransaction) => {

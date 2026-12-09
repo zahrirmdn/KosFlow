@@ -1,8 +1,11 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { categories, groupMembers, transactions, wallets } from '../db/schema.js';
+import { formatTransactionsCsv } from '../lib/csv.js';
+import { getBillingCycleRange } from '../lib/date-cycle.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
+import { getUserPaydayDay } from '../services/account.service.js';
 import { AppError } from '../services/errors.js';
 import {
   createGroupSplitExpense,
@@ -14,6 +17,9 @@ import {
   DashboardSummaryQuerySchema,
   DashboardSummaryResponseSchema,
   ExpenseSplitDtoSchema,
+  ExportTransactionsQuerySchema,
+  ImportTransactionsResponseSchema,
+  ImportTransactionsSchema,
   ListTransactionsQuerySchema,
   TransactionDtoSchema,
 } from '../validators/transactions.validator.js';
@@ -37,26 +43,16 @@ function serializeTransaction(row: typeof transactions.$inferSelect) {
   };
 }
 
-function getMonthRangeWib(monthParam?: string): {
-  periodMonth: string;
-  start: Date;
-  end: Date;
-} {
-  const periodMonth =
-    monthParam ??
-    new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 7);
-
-  const [yearStr, monthStr] = periodMonth.split('-');
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-
-  const start = new Date(`${periodMonth}-01T00:00:00+07:00`);
-  const nextYear = month === 12 ? year + 1 : year;
-  const nextMonth = month === 12 ? 1 : month + 1;
-  const nextMonthStr = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
-  const end = new Date(`${nextMonthStr}-01T00:00:00+07:00`);
-
-  return { periodMonth, start, end };
+function parseImportedOccurredAt(raw: string): Date {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return new Date(`${trimmed}T12:00:00+07:00`);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new AppError(400, 'InvalidCsvDate', `Format tanggal transaksi tidak valid: ${raw}`);
+  }
+  return parsed;
 }
 
 export const transactionsRoutes = new OpenAPIHono<AppEnv>();
@@ -401,6 +397,210 @@ transactionsRoutes.openapi(createTransactionRoute, async (c) => {
   );
 });
 
+const exportTransactionsRoute = createRoute({
+  method: 'get',
+  path: '/export',
+  tags: ['Transactions'],
+  summary: 'Ekspor transaksi periode (siklus gajian) ke CSV dengan proteksi formula injection',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: ExportTransactionsQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'File CSV transaksi',
+      content: {
+        'text/csv; charset=utf-8': {
+          schema: z.string(),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+transactionsRoutes.openapi(exportTransactionsRoute, async (c) => {
+  const userId = c.get('userId');
+  const { month } = c.req.valid('query');
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth, start, end } = getBillingCycleRange(month, paydayDay);
+
+  const [txRows, userWallets, visibleCategories] = await Promise.all([
+    db
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          gte(transactions.occurredAt, start),
+          lt(transactions.occurredAt, end)
+        )
+      )
+      .orderBy(desc(transactions.occurredAt), desc(transactions.createdAt)),
+    db
+      .select({ id: wallets.id, name: wallets.name })
+      .from(wallets)
+      .where(eq(wallets.userId, userId)),
+    db
+      .select({ id: categories.id, name: categories.name })
+      .from(categories)
+      .where(or(isNull(categories.userId), eq(categories.userId, userId))),
+  ]);
+
+  const walletNameById = new Map(userWallets.map((w) => [w.id, w.name]));
+  const categoryNameById = new Map(visibleCategories.map((cat) => [cat.id, cat.name]));
+
+  const csvBody = formatTransactionsCsv(
+    txRows.map((row) => ({
+      date: new Date(row.occurredAt.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      type: row.type,
+      category: row.categoryId ? (categoryNameById.get(row.categoryId) ?? '') : '',
+      wallet: walletNameById.get(row.walletId) ?? '',
+      totalAmountIdr: row.totalAmountIdr,
+      personalShareIdr: row.personalShareIdr,
+      note: row.note,
+    }))
+  );
+
+  return c.body(csvBody, 200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="kosflow-${periodMonth}.csv"`,
+  });
+});
+
+const importTransactionsRoute = createRoute({
+  method: 'post',
+  path: '/import',
+  tags: ['Transactions'],
+  summary: 'Impor batch transaksi (maks 500 baris) secara atomik ke dompet user',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: ImportTransactionsSchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Transaksi berhasil diimpor',
+      content: { 'application/json': { schema: ImportTransactionsResponseSchema } },
+    },
+    400: {
+      description: 'Payload atau dompet tidak valid',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+transactionsRoutes.openapi(importTransactionsRoute, async (c) => {
+  const userId = c.get('userId');
+  const body = c.req.valid('json');
+
+  const insertedRows = await db.transaction(async (tx) => {
+    const [userWallets, visibleCategories] = await Promise.all([
+      tx
+        .select()
+        .from(wallets)
+        .where(and(eq(wallets.userId, userId), eq(wallets.isArchived, false)))
+        .for('update'),
+      tx
+        .select({ id: categories.id, name: categories.name, type: categories.type })
+        .from(categories)
+        .where(or(isNull(categories.userId), eq(categories.userId, userId))),
+    ]);
+
+    if (userWallets.length === 0) {
+      throw new AppError(400, 'NoActiveWallet', 'Buat minimal satu dompet aktif sebelum mengimpor transaksi.');
+    }
+
+    const walletById = new Map(userWallets.map((w) => [w.id, w]));
+    const walletByName = new Map(userWallets.map((w) => [w.name.trim().toLowerCase(), w]));
+    const explicitDefaultWallet = body.defaultWalletId ? walletById.get(body.defaultWalletId) : undefined;
+    if (body.defaultWalletId && !explicitDefaultWallet) {
+      throw new AppError(404, 'WalletNotFound', 'Dompet default impor tidak ditemukan.');
+    }
+    const fallbackWallet =
+      explicitDefaultWallet ?? userWallets.find((w) => w.isDefault) ?? userWallets[0]!;
+
+    const categoryById = new Map(visibleCategories.map((cat) => [cat.id, cat]));
+    const categoryByName = new Map(
+      visibleCategories.map((cat) => [cat.name.trim().toLowerCase(), cat])
+    );
+
+    const deltaByWalletId = new Map<string, number>();
+    const valuesToInsert: Array<typeof transactions.$inferInsert> = [];
+
+    for (const row of body.rows) {
+      let targetWallet = row.walletId ? walletById.get(row.walletId) : undefined;
+      if (!targetWallet && row.walletName) {
+        targetWallet = walletByName.get(row.walletName.trim().toLowerCase());
+      }
+      targetWallet = targetWallet ?? fallbackWallet;
+
+      let resolvedCategoryId: string | null = null;
+      if (row.categoryId && categoryById.has(row.categoryId)) {
+        resolvedCategoryId = row.categoryId;
+      } else if (row.categoryName) {
+        const matchedCat = categoryByName.get(row.categoryName.trim().toLowerCase());
+        if (matchedCat) {
+          resolvedCategoryId = matchedCat.id;
+        }
+      }
+
+      const occurredAt = parseImportedOccurredAt(row.occurredAt);
+      const isIncome = row.type === 'income';
+      const currentDelta = deltaByWalletId.get(targetWallet.id) ?? 0;
+      deltaByWalletId.set(
+        targetWallet.id,
+        currentDelta + (isIncome ? row.amountIdr : -row.amountIdr)
+      );
+
+      valuesToInsert.push({
+        userId,
+        walletId: targetWallet.id,
+        toWalletId: null,
+        categoryId: resolvedCategoryId,
+        groupId: null,
+        type: row.type,
+        totalAmountIdr: row.amountIdr,
+        personalShareIdr: isIncome ? 0 : row.amountIdr,
+        note: row.note ?? null,
+        source: 'app',
+        idempotencyKey: null,
+        occurredAt,
+      });
+    }
+
+    for (const [walletId, delta] of deltaByWalletId.entries()) {
+      if (delta === 0) continue;
+      await tx
+        .update(wallets)
+        .set({
+          balanceIdr: sql`${wallets.balanceIdr} + ${delta}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(wallets.id, walletId));
+    }
+
+    return tx.insert(transactions).values(valuesToInsert).returning();
+  });
+
+  return c.json(
+    {
+      importedCount: insertedRows.length,
+      transactions: insertedRows.map(serializeTransaction),
+    },
+    201
+  );
+});
+
 // ============================================================================
 // Dashboard Summary Route (/api/v1/dashboard/summary)
 // ============================================================================
@@ -434,7 +634,8 @@ const dashboardSummaryRoute = createRoute({
 dashboardRoutes.openapi(dashboardSummaryRoute, async (c) => {
   const userId = c.get('userId');
   const { month } = c.req.valid('query');
-  const { periodMonth, start, end } = getMonthRangeWib(month);
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth, start, end } = getBillingCycleRange(month, paydayDay);
 
   const [walletAgg] = await db
     .select({

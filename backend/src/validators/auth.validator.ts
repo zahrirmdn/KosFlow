@@ -30,6 +30,8 @@ export const UserPublicSchema = z
     name: z.string(),
     email: z.string().nullable(),
     avatarUrl: z.string().nullable(),
+    paymentAccountInfo: z.string().nullable(),
+    paydayDay: z.number().int().min(1).max(28),
     createdAt: z.string(),
   })
   .openapi('UserPublic');
@@ -41,3 +43,45 @@ export const AuthResponseSchema = z
     user: UserPublicSchema,
   })
   .openapi('AuthResponse');
+
+export const UpdateMeSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(120).optional(),
+    paymentAccountInfo: z.string().trim().max(240).nullable().optional(),
+    paydayDay: z.number().int().min(1).max(28).optional(),
+  })
+  .refine(
+    (data) =>
+      data.displayName !== undefined ||
+      data.paymentAccountInfo !== undefined ||
+      data.paydayDay !== undefined,
+    { message: 'Minimal satu field profil harus diubah.' }
+  )
+  .openapi('UpdateMeRequest');
+
+export const UnsettledGroupItemSchema = z
+  .object({
+    groupId: UuidSchema,
+    groupName: z.string(),
+    netBalanceIdr: z.number().int(),
+  })
+  .openapi('UnsettledGroupItem');
+
+export const DeleteAccountResponseSchema = z
+  .object({
+    deletedUserId: UuidSchema,
+    message: z.string(),
+  })
+  .openapi('DeleteAccountResponse');
+
+export const DeleteAccountConflictSchema = z
+  .object({
+    error: z.string(),
+    message: z.string(),
+    details: z
+      .object({
+        unsettledGroups: z.array(UnsettledGroupItemSchema),
+      })
+      .optional(),
+  })
+  .openapi('DeleteAccountConflictResponse');

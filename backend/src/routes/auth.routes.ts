@@ -4,14 +4,23 @@ import { eq } from 'drizzle-orm';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { db } from '../db/index.js';
 import { users } from '../db/schema.js';
-import { signAccessToken, type AppEnv } from '../middleware/auth.js';
+import { requireAuth, signAccessToken, type AppEnv } from '../middleware/auth.js';
 import { authRateLimiter } from '../middleware/rate-limit.js';
+import {
+  deleteUserAccount,
+  getUserProfile,
+  updateUserProfile,
+} from '../services/account.service.js';
 import { AppError } from '../services/errors.js';
 import {
   AppleAuthSchema,
   AuthResponseSchema,
+  DeleteAccountConflictSchema,
+  DeleteAccountResponseSchema,
   LoginSchema,
   RegisterSchema,
+  UpdateMeSchema,
+  UserPublicSchema,
 } from '../validators/auth.validator.js';
 import { ErrorResponseSchema } from '../validators/common.validator.js';
 
@@ -23,13 +32,19 @@ function serializeUser(user: typeof users.$inferSelect) {
     name: user.name,
     email: user.email,
     avatarUrl: user.avatarUrl,
+    paymentAccountInfo: user.paymentAccountInfo ?? null,
+    paydayDay: user.paydayDay ?? 1,
     createdAt: user.createdAt.toISOString(),
   };
 }
 
 export const authRoutes = new OpenAPIHono<AppEnv>();
 
-authRoutes.use('*', authRateLimiter);
+authRoutes.use('/register', authRateLimiter);
+authRoutes.use('/login', authRateLimiter);
+authRoutes.use('/apple', authRateLimiter);
+authRoutes.use('/me', requireAuth);
+authRoutes.use('/account', requireAuth);
 
 const registerRoute = createRoute({
   method: 'post',
@@ -258,6 +273,96 @@ authRoutes.openapi(appleAuthRoute, async (c) => {
       accessToken,
       tokenType: 'Bearer' as const,
       user: serializeUser(user!),
+    },
+    200
+  );
+});
+
+const getMeRoute = createRoute({
+  method: 'get',
+  path: '/me',
+  tags: ['Auth'],
+  summary: 'Ambil profil pengguna terautentikasi',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Profil pengguna',
+      content: { 'application/json': { schema: UserPublicSchema } },
+    },
+    401: {
+      description: 'Tidak terautentikasi',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+authRoutes.openapi(getMeRoute, async (c) => {
+  const user = await getUserProfile(c.get('userId'));
+  return c.json(serializeUser(user), 200);
+});
+
+const updateMeRoute = createRoute({
+  method: 'patch',
+  path: '/me',
+  tags: ['Auth'],
+  summary: 'Perbarui nama tampilan, info rekening tujuan, atau tanggal gajian (paydayDay)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateMeSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Profil berhasil diperbarui',
+      content: { 'application/json': { schema: UserPublicSchema } },
+    },
+    400: {
+      description: 'Validasi gagal',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    401: {
+      description: 'Tidak terautentikasi',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+authRoutes.openapi(updateMeRoute, async (c) => {
+  const body = c.req.valid('json');
+  const updated = await updateUserProfile(c.get('userId'), body);
+  return c.json(serializeUser(updated), 200);
+});
+
+const deleteAccountRoute = createRoute({
+  method: 'delete',
+  path: '/account',
+  tags: ['Auth'],
+  summary: 'Hapus akun pengguna secara permanen (blokir 409 jika masih ada saldo grup belum lunas)',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Akun dihapus dan riwayat grup dianonimkan',
+      content: { 'application/json': { schema: DeleteAccountResponseSchema } },
+    },
+    409: {
+      description: 'Masih ada saldo utang atau piutang grup yang belum lunas',
+      content: { 'application/json': { schema: DeleteAccountConflictSchema } },
+    },
+    401: {
+      description: 'Tidak terautentikasi',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+authRoutes.openapi(deleteAccountRoute, async (c) => {
+  const result = await deleteUserAccount(c.get('userId'));
+  return c.json(
+    {
+      deletedUserId: result.deletedUserId,
+      message: 'Akun berhasil dihapus secara permanen.',
     },
     200
   );

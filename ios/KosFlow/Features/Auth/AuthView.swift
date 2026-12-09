@@ -13,14 +13,14 @@ struct AuthView: View {
     private var topWashColors: [Color] {
         if colorScheme == .dark {
             return [
-                KosFlowColors.accentPrimary.opacity(0.45),
-                KosFlowColors.accentPrimary.opacity(0.14),
+                Color(hex: 0x2C2D36).opacity(0.72),
+                Color(hex: 0x1C1D22).opacity(0.28),
                 KosFlowColors.bgCanvas,
             ]
         }
         return [
-            KosFlowColors.accentPrimary.opacity(0.82),
-            KosFlowColors.accentPrimary.opacity(0.28),
+            Color(hex: 0x141418).opacity(0.24),
+            Color(hex: 0x1F1F24).opacity(0.09),
             KosFlowColors.bgCanvas,
         ]
     }
@@ -28,20 +28,20 @@ struct AuthView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                let topLogoOffset = max(56, geometry.size.height * 0.115)
+                let hasError = viewModel.errorMessage != nil && !showEmailAuthSheet
                 let logoSize: CGFloat = 126
-                let logoToEyebrowSpacing: CGFloat = 46
-                let washBodyHeight = topLogoOffset + logoSize + logoToEyebrowSpacing
+                let logoToEyebrowSpacing: CGFloat = 42
+                let washBodyHeight = max(230, geometry.size.height - (hasError ? 464 : 400))
 
                 ZStack(alignment: .top) {
                     KosFlowColors.bgCanvas
                         .ignoresSafeArea()
 
-                    // 1. Top Color Wash
+                    // 1. Top Color Wash (Monochrome Obsidian/Slate matching overalldesign)
                     LinearGradient(
                         stops: [
                             Gradient.Stop(color: topWashColors[0], location: 0.0),
-                            Gradient.Stop(color: topWashColors[1], location: 0.52),
+                            Gradient.Stop(color: topWashColors[1], location: 0.55),
                             Gradient.Stop(color: topWashColors[2], location: 1.0),
                         ],
                         startPoint: .top,
@@ -50,32 +50,36 @@ struct AuthView: View {
                     .frame(height: washBodyHeight + geometry.safeAreaInsets.top)
                     .ignoresSafeArea(edges: .top)
 
-                    // Centered Logo inside Top Color Wash
                     VStack(spacing: 0) {
-                        Image("SplashLogo")
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: logoSize, height: logoSize)
-                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                                    .stroke(Color.white.opacity(0.30), lineWidth: 1)
-                            )
-                            .shadow(
-                                color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.16),
-                                radius: 20,
-                                x: 0,
-                                y: 12
-                            )
-                            .padding(.top, topLogoOffset)
-                            .padding(.bottom, logoToEyebrowSpacing)
+                        // Centered Logo inside Top Color Wash
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 36)
+
+                            Image("SplashLogo")
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: logoSize, height: logoSize)
+                                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                        .stroke(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.35), lineWidth: 1)
+                                )
+                                .shadow(
+                                    color: Color.black.opacity(colorScheme == .dark ? 0.40 : 0.18),
+                                    radius: 20,
+                                    x: 0,
+                                    y: 12
+                                )
+                                .padding(.bottom, logoToEyebrowSpacing)
+                        }
+                        .frame(height: washBodyHeight)
 
                         // 2. Centered Editorial Text Block
                         VStack(spacing: 0) {
                             Text("KosFlow")
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(KosFlowColors.textSecondary)
-                                .padding(.bottom, 18)
+                                .padding(.bottom, 16)
 
                             Text("Atur Keuangan &\nPatungan Tanpa Ribet")
                                 .font(.system(size: 28, weight: .bold))
@@ -83,7 +87,7 @@ struct AuthView: View {
                                 .foregroundStyle(KosFlowColors.textPrimary)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.bottom, 22)
+                                .padding(.bottom, 18)
 
                             Text("Catat saldo dompet, bagi tagihan kos, dan pantau anggaran bulanan dalam satu aplikasi.")
                                 .font(.system(size: 14, weight: .regular))
@@ -94,8 +98,7 @@ struct AuthView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.horizontal, 24)
-
-                        Spacer(minLength: 28)
+                        .padding(.bottom, 34)
 
                         if let errorMessage = viewModel.errorMessage, !showEmailAuthSheet {
                             KosFlowErrorBanner(message: errorMessage)
@@ -105,7 +108,7 @@ struct AuthView: View {
 
                         // 3. Bottom Action Stack
                         VStack(spacing: 14) {
-                            // Primary Filled: Email
+                            // Primary Filled: Email (Matte Obsidian matching overalldesign)
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 viewModel.errorMessage = nil
@@ -118,14 +121,34 @@ struct AuthView: View {
                                     Text("Lanjutkan dengan Email")
                                         .font(.system(size: 16, weight: .semibold))
                                 }
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(colorScheme == .dark ? Color(hex: 0x111113) : Color.white)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 54)
                                 .background(
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(KosFlowColors.accentPrimary)
+                                        .fill(
+                                            LinearGradient(
+                                                colors: colorScheme == .dark
+                                                    ? [Color(hex: 0xF5F5F7), Color(hex: 0xE5E5EA)]
+                                                    : [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            )
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                .stroke(
+                                                    Color.white.opacity(colorScheme == .dark ? 0.20 : 0.08),
+                                                    lineWidth: 1
+                                                )
+                                        )
                                 )
-                                .shadow(color: KosFlowColors.accentPrimary.opacity(0.24), radius: 12, x: 0, y: 6)
+                                .shadow(
+                                    color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.18),
+                                    radius: 12,
+                                    x: 0,
+                                    y: 6
+                                )
                             }
                             .buttonStyle(.plain)
                             .disabled(viewModel.isLoading)
@@ -249,10 +272,11 @@ struct EmailAuthSheet: View {
             KosFlowColors.bgCanvas
                 .ignoresSafeArea()
 
-            // Soft top accent tint tying sheet into welcome screen
+            // Soft top charcoal tint tying sheet into welcome screen
             LinearGradient(
                 colors: [
-                    KosFlowColors.accentPrimary.opacity(colorScheme == .dark ? 0.16 : 0.10),
+                    Color(hex: colorScheme == .dark ? 0x2C2D36 : 0x1F1F24)
+                        .opacity(colorScheme == .dark ? 0.42 : 0.08),
                     KosFlowColors.bgCanvas.opacity(0.0),
                 ],
                 startPoint: .top,
@@ -389,7 +413,7 @@ struct EmailAuthSheet: View {
                             title: primaryCTA,
                             isLoading: viewModel.isLoading,
                             isDisabled: false,
-                            style: .accent
+                            style: .dark
                         ) {
                             submitEmail()
                         }
@@ -409,7 +433,8 @@ struct EmailAuthSheet: View {
                         } label: {
                             Text(viewModel.mode == .login ? "Daftar di sini" : "Masuk di sini")
                                 .fontWeight(.semibold)
-                                .foregroundStyle(KosFlowColors.accentPrimary)
+                                .underline()
+                                .foregroundStyle(KosFlowColors.textPrimary)
                         }
                         .buttonStyle(.plain)
                         Spacer()
@@ -509,12 +534,12 @@ struct EmailAuthSheet: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(
                             isFocused
-                                ? KosFlowColors.accentPrimary.opacity(0.14)
+                                ? KosFlowColors.textPrimary.opacity(0.09)
                                 : KosFlowColors.bgInset
                         )
                     Image(systemName: systemImage)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isFocused ? KosFlowColors.accentPrimary : KosFlowColors.textSecondary)
+                        .foregroundStyle(isFocused ? KosFlowColors.textPrimary : KosFlowColors.textSecondary)
                 }
                 .frame(width: 30, height: 30)
 
@@ -538,12 +563,12 @@ struct EmailAuthSheet: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(
-                        isFocused ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
+                        isFocused ? KosFlowColors.textPrimary.opacity(0.75) : KosFlowColors.borderSubtle,
                         lineWidth: isFocused ? 1.5 : 1
                     )
             )
             .shadow(
-                color: isFocused ? KosFlowColors.accentPrimary.opacity(0.14) : .clear,
+                color: isFocused ? Color.black.opacity(colorScheme == .dark ? 0.25 : 0.08) : .clear,
                 radius: 5,
                 x: 0,
                 y: 0

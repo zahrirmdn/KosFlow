@@ -1,11 +1,207 @@
 import AuthenticationServices
 import SwiftUI
+import UIKit
 
 struct AuthView: View {
     @Environment(\.colorScheme) private var colorScheme
     let session: SessionViewModel
 
     @State private var viewModel = AuthViewModel()
+    @State private var showEmailAuthSheet = false
+    @State private var appleCoordinator = AppleSignInCoordinator()
+
+    private var topWashColors: [Color] {
+        if colorScheme == .dark {
+            return [
+                KosFlowColors.accentPrimary.opacity(0.45),
+                KosFlowColors.accentPrimary.opacity(0.14),
+                KosFlowColors.bgCanvas,
+            ]
+        }
+        return [
+            KosFlowColors.accentPrimary.opacity(0.82),
+            KosFlowColors.accentPrimary.opacity(0.28),
+            KosFlowColors.bgCanvas,
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geometry in
+                let washHeight = max(280, geometry.size.height * 0.38)
+
+                ZStack(alignment: .top) {
+                    KosFlowColors.bgCanvas
+                        .ignoresSafeArea()
+
+                    // 1. Top Color Wash
+                    LinearGradient(
+                        stops: [
+                            Gradient.Stop(color: topWashColors[0], location: 0.0),
+                            Gradient.Stop(color: topWashColors[1], location: 0.50),
+                            Gradient.Stop(color: topWashColors[2], location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: washHeight + geometry.safeAreaInsets.top)
+                    .ignoresSafeArea(edges: .top)
+
+                    // Centered Logo inside Top Color Wash
+                    VStack(spacing: 0) {
+                        ZStack {
+                            Image("SplashLogo")
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 104, height: 104)
+                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .stroke(Color.white.opacity(0.30), lineWidth: 1)
+                                )
+                                .shadow(
+                                    color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.16),
+                                    radius: 18,
+                                    x: 0,
+                                    y: 10
+                                )
+                        }
+                        .frame(height: washHeight)
+
+                        // 2. Centered Editorial Text Block
+                        VStack(spacing: 12) {
+                            Text("KosFlow")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+
+                            Text("Atur Keuangan &\nPatungan Tanpa Ribet")
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundStyle(KosFlowColors.textPrimary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Text("Catat saldo dompet, bagi tagihan kos, dan pantau anggaran bulanan dalam satu aplikasi.")
+                                .font(.system(size: 14, weight: .regular))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 300)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 24)
+
+                        Spacer(minLength: 20)
+
+                        if let errorMessage = viewModel.errorMessage, !showEmailAuthSheet {
+                            KosFlowErrorBanner(message: errorMessage)
+                                .padding(.horizontal, 24)
+                                .padding(.bottom, 12)
+                        }
+
+                        // 3. Bottom Action Stack
+                        VStack(spacing: 12) {
+                            // Primary Filled: Email
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                viewModel.errorMessage = nil
+                                viewModel.mode = .login
+                                showEmailAuthSheet = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "envelope")
+                                        .font(.system(size: 16, weight: .semibold))
+                                    Text("Lanjutkan dengan Email")
+                                        .font(.system(size: 16, weight: .semibold))
+                                }
+                                .foregroundStyle(Color.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 54)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(KosFlowColors.accentPrimary)
+                                )
+                                .shadow(color: KosFlowColors.accentPrimary.opacity(0.24), radius: 12, x: 0, y: 6)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(viewModel.isLoading)
+
+                            // Secondary Card: Apple
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                viewModel.errorMessage = nil
+                                appleCoordinator.startSignIn { result in
+                                    Task {
+                                        await viewModel.handleAppleSignInResult(result, session: session)
+                                        if session.isAuthenticated {
+                                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    if viewModel.isLoading {
+                                        ProgressView()
+                                            .tint(KosFlowColors.textPrimary)
+                                    } else {
+                                        Image(systemName: "applelogo")
+                                            .font(.system(size: 17, weight: .semibold))
+                                    }
+                                    Text("Lanjutkan dengan Apple")
+                                        .font(.system(size: 16, weight: .semibold))
+                                }
+                                .foregroundStyle(KosFlowColors.textPrimary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 54)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(KosFlowColors.bgCard)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(viewModel.isLoading)
+
+                            // Bottom Link: Register
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                viewModel.errorMessage = nil
+                                viewModel.mode = .register
+                                showEmailAuthSheet = true
+                            } label: {
+                                Text("Belum punya akun? Daftar sekarang")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .underline()
+                                    .foregroundStyle(KosFlowColors.textSecondary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(minHeight: 40)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(viewModel.isLoading)
+                            .padding(.top, 2)
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 16)
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showEmailAuthSheet) {
+                EmailAuthSheet(viewModel: viewModel, session: session)
+            }
+        }
+    }
+}
+
+// MARK: - Email Auth Modal Sheet
+
+struct EmailAuthSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var viewModel: AuthViewModel
+    let session: SessionViewModel
+
     @State private var isPasswordVisible = false
     @FocusState private var focusedField: Field?
 
@@ -15,261 +211,123 @@ struct AuthView: View {
         case password
     }
 
-    private var headerTitle: String {
-        viewModel.mode == .login ? "Masuk ke KosFlow" : "Buat Akun KosFlow"
+    private var sheetTitle: String {
+        viewModel.mode == .login ? "Masuk dengan Email" : "Daftar Akun Baru"
     }
 
     private var passwordPlaceholder: String {
         viewModel.mode == .login ? "Kata sandi" : "Kata sandi (min. 8 karakter)"
     }
 
-    private var primaryButtonTitle: String {
+    private var primaryCTA: String {
         viewModel.mode == .login ? "Masuk" : "Daftar Sekarang"
     }
 
     var body: some View {
-        NavigationStack {
-            GeometryReader { geometry in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        editorialHeader
-                        inputCard
+        KosFlowSheetScaffold(
+            title: sheetTitle,
+            onClose: { dismiss() },
+            errorMessage: viewModel.errorMessage,
+            primaryTitle: primaryCTA,
+            primaryStyle: .accent,
+            isPrimaryLoading: viewModel.isLoading,
+            isPrimaryDisabled: false,
+            onPrimaryTap: {
+                submitEmail()
+            }
+        ) {
+            KosFlowPillSwitcher(
+                options: AuthViewModel.Mode.allCases,
+                selection: $viewModel.mode,
+                label: { $0.rawValue }
+            )
+            .onChange(of: viewModel.mode) { _, _ in
+                viewModel.errorMessage = nil
+            }
 
-                        if let errorMessage = viewModel.errorMessage {
-                            KosFlowErrorBanner(message: errorMessage)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-
-                        actionStack
-
-                        Spacer(minLength: 20)
-
-                        modeSwitchFooter
+            VStack(spacing: 12) {
+                if viewModel.mode == .register {
+                    fieldBox(systemImage: "person") {
+                        TextField("Nama Lengkap", text: $viewModel.name)
+                            .textContentType(.name)
+                            .textInputAutocapitalization(.words)
+                            .submitLabel(.next)
+                            .focused($focusedField, equals: .name)
+                            .onSubmit { focusedField = .email }
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 28)
-                    .padding(.bottom, 20)
-                    .frame(minHeight: geometry.size.height, alignment: .top)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .scrollDismissesKeyboard(.interactively)
-            }
-            .background(KosFlowColors.bgCanvas.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: viewModel.mode)
-            .animation(.easeInOut(duration: 0.2), value: viewModel.errorMessage)
-        }
-    }
 
-    // MARK: - Editorial Header (Left-Aligned)
-
-    private var editorialHeader: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Image("SplashLogo")
-                .resizable()
-                .scaledToFill()
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(
-                            colorScheme == .dark ? Color.white.opacity(0.12) : Color.clear,
-                            lineWidth: 1
-                        )
-                )
-                .shadow(
-                    color: colorScheme == .light ? Color.black.opacity(0.10) : Color.clear,
-                    radius: colorScheme == .light ? 12 : 0,
-                    x: 0,
-                    y: colorScheme == .light ? 6 : 0
-                )
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(headerTitle)
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                    .contentTransition(.numericText())
-
-                Text("Catat keuangan pribadi dan patungan kos tanpa ribet.")
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: - Minimalist Input Card
-
-    private var inputCard: some View {
-        VStack(spacing: 0) {
-            if viewModel.mode == .register {
-                inputRow(systemImage: "person") {
-                    TextField("Nama Lengkap", text: $viewModel.name)
-                        .textContentType(.name)
-                        .textInputAutocapitalization(.words)
+                fieldBox(systemImage: "envelope") {
+                    TextField("Email", text: $viewModel.email)
+                        .textContentType(.emailAddress)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                         .submitLabel(.next)
-                        .focused($focusedField, equals: .name)
-                        .onSubmit { focusedField = .email }
+                        .focused($focusedField, equals: .email)
+                        .onSubmit { focusedField = .password }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
 
-                insetDivider
-            }
-
-            inputRow(systemImage: "envelope") {
-                TextField("Email", text: $viewModel.email)
-                    .textContentType(.emailAddress)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.next)
-                    .focused($focusedField, equals: .email)
-                    .onSubmit { focusedField = .password }
-            }
-
-            insetDivider
-
-            inputRow(systemImage: "lock") {
-                HStack(spacing: 8) {
-                    Group {
-                        if isPasswordVisible {
-                            TextField(passwordPlaceholder, text: $viewModel.password)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        } else {
-                            SecureField(passwordPlaceholder, text: $viewModel.password)
+                fieldBox(systemImage: "lock") {
+                    HStack(spacing: 8) {
+                        Group {
+                            if isPasswordVisible {
+                                TextField(passwordPlaceholder, text: $viewModel.password)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                            } else {
+                                SecureField(passwordPlaceholder, text: $viewModel.password)
+                            }
                         }
-                    }
-                    .textContentType(viewModel.mode == .register ? .newPassword : .password)
-                    .submitLabel(.go)
-                    .focused($focusedField, equals: .password)
-                    .onSubmit {
-                        submitEmail()
-                    }
+                        .textContentType(viewModel.mode == .register ? .newPassword : .password)
+                        .submitLabel(.go)
+                        .focused($focusedField, equals: .password)
+                        .onSubmit { submitEmail() }
 
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        isPasswordVisible.toggle()
-                    } label: {
-                        Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(KosFlowColors.textSecondary)
-                            .frame(width: 34, height: 34)
-                            .contentShape(Rectangle())
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            isPasswordVisible.toggle()
+                        } label: {
+                            Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+                                .frame(width: 34, height: 34)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isPasswordVisible ? "Sembunyikan kata sandi" : "Lihat kata sandi")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isPasswordVisible ? "Sembunyikan kata sandi" : "Lihat kata sandi")
                 }
             }
+            .kosFlowCard(radius: 20, padding: 16)
+            .animation(.spring(response: 0.3, dampingFraction: 0.84), value: viewModel.mode)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .kosFlowCard(radius: 22, padding: 0)
     }
 
-    private func inputRow<Content: View>(
+    private func fieldBox<Content: View>(
         systemImage: String,
-        @ViewBuilder field: () -> Content
+        @ViewBuilder content: () -> Content
     ) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(KosFlowColors.textSecondary)
-                .frame(width: 22, alignment: .center)
+                .frame(width: 20, alignment: .center)
 
-            field()
-                .font(.system(size: 15, weight: .regular))
+            content()
+                .font(.system(size: 15))
                 .foregroundStyle(KosFlowColors.textPrimary)
         }
+        .padding(.horizontal, 14)
         .frame(minHeight: 50)
+        .background(KosFlowColors.bgInset)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+        )
     }
-
-    private var insetDivider: some View {
-        Rectangle()
-            .fill(KosFlowColors.borderSubtle)
-            .frame(height: 1)
-            .padding(.leading, 34)
-    }
-
-    // MARK: - Buttons & Divider
-
-    private var actionStack: some View {
-        VStack(spacing: 14) {
-            KosFlowPrimaryCapsuleButton(
-                title: primaryButtonTitle,
-                isLoading: viewModel.isLoading,
-                isDisabled: false,
-                style: .accent
-            ) {
-                submitEmail()
-            }
-
-            HStack(spacing: 12) {
-                Rectangle()
-                    .fill(KosFlowColors.borderSubtle)
-                    .frame(height: 1)
-
-                Text("atau")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-
-                Rectangle()
-                    .fill(KosFlowColors.borderSubtle)
-                    .frame(height: 1)
-            }
-            .padding(.vertical, 2)
-
-            SignInWithAppleButton(.signIn) { request in
-                request.requestedScopes = [.fullName, .email]
-            } onCompletion: { result in
-                Task {
-                    await viewModel.handleAppleSignInResult(result, session: session)
-                    if session.isAuthenticated {
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    }
-                }
-            }
-            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-            .id("apple-btn-\(colorScheme == .dark ? "dark" : "light")")
-            .frame(height: 54)
-            .clipShape(Capsule())
-            .disabled(viewModel.isLoading)
-            .opacity(viewModel.isLoading ? 0.65 : 1.0)
-        }
-    }
-
-    // MARK: - Footer Mode Switch
-
-    private var modeSwitchFooter: some View {
-        HStack(spacing: 4) {
-            Spacer(minLength: 0)
-
-            Text(viewModel.mode == .login ? "Belum punya akun?" : "Sudah punya akun?")
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(KosFlowColors.textSecondary)
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                viewModel.errorMessage = nil
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    viewModel.mode = (viewModel.mode == .login) ? .register : .login
-                }
-            } label: {
-                Text(viewModel.mode == .login ? "Daftar" : "Masuk")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.accentPrimary)
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 4)
-            }
-            .buttonStyle(.plain)
-            .disabled(viewModel.isLoading)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.bottom, 6)
-    }
-
-    // MARK: - Actions
 
     private func submitEmail() {
         focusedField = nil
@@ -277,7 +335,51 @@ struct AuthView: View {
             await viewModel.submitEmailAuth(session: session)
             if session.isAuthenticated {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                dismiss()
             }
         }
+    }
+}
+
+// MARK: - Apple Sign-In Coordinator (for Custom Secondary Card Button)
+
+@MainActor
+private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private var completion: ((Result<ASAuthorization, Error>) -> Void)?
+
+    func startSignIn(completion: @escaping (Result<ASAuthorization, Error>) -> Void) {
+        self.completion = completion
+        let provider = ASAuthorizationAppleIDProvider()
+        let request = provider.createRequest()
+        request.requestedScopes = [.fullName, .email]
+
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        controller.performRequests()
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+            ?? ASPresentationAnchor()
+    }
+
+    func authorizationController(
+        controller: ASAuthorizationController,
+        didCompleteWithAuthorization authorization: ASAuthorization
+    ) {
+        completion?(.success(authorization))
+        completion = nil
+    }
+
+    func authorizationController(
+        controller: ASAuthorizationController,
+        didCompleteWithError error: Error
+    ) {
+        completion?(.failure(error))
+        completion = nil
     }
 }

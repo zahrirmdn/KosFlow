@@ -7,12 +7,16 @@ struct GroupDetailView: View {
     let onGroupLeft: () -> Void
 
     @State private var viewModel: GroupDetailViewModel
+    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
+    @AppStorage("kosflow_payment_account_info") private var paymentAccountInfo: String = ""
+
     @State private var showSplitSheet = false
     @State private var showSettlementSheet = false
     @State private var showGuestSheet = false
+    @State private var showLeaveAlert = false
     @State private var settlementToReject: GroupSettlementItemDTO?
-    @State private var paymentAccountInfo: String = "BCA 1234567890 a.n. Bendahara Kos"
     @State private var copiedInvite = false
+    @State private var isConfirmingId: String?
 
     init(group: GroupDTO, session: SessionViewModel, onGroupLeft: @escaping () -> Void) {
         self.group = group
@@ -21,242 +25,66 @@ struct GroupDetailView: View {
         self._viewModel = State(initialValue: GroupDetailViewModel(group: group))
     }
 
+    private var activeMembers: [MemberBalanceDTO] {
+        (viewModel.balances?.memberBalances ?? []).filter(\.isActive)
+    }
+
+    private var myMemberId: String? {
+        activeMembers.first(where: { $0.userId == session.userId })?.memberId
+    }
+
+    private var pendingSettlements: [GroupSettlementItemDTO] {
+        viewModel.settlements.filter { $0.settlement.status == .pending }
+    }
+
+    private var processedSettlements: [GroupSettlementItemDTO] {
+        viewModel.settlements.filter { $0.settlement.status != .pending }
+    }
+
     var body: some View {
-        List {
-            if let errorMessage = viewModel.errorMessage {
-                Section {
-                    ErrorBannerView(message: errorMessage)
-                }
-            }
-
-            if let successMessage = viewModel.successMessage {
-                Section {
-                    Label(successMessage, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.footnote)
-                }
-            }
-
-            // Invite Code & Quick Actions
-            Section("Info Grup & Aksi") {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Kode Undangan")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(group.inviteCode)
-                            .font(.title3.monospaced().bold())
-                    }
-                    Spacer()
-                    Button {
-                        UIPasteboard.general.string = group.inviteCode
-                        copiedInvite = true
-                    } label: {
-                        Label(copiedInvite ? "Tersalin" : "Salin", systemImage: "doc.on.doc")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.teal)
-                }
-
-                Button {
-                    showSplitSheet = true
-                } label: {
-                    Label("Catat Pengeluaran Patungan", systemImage: "plus.circle.fill")
-                }
-                .disabled(viewModel.wallets.isEmpty)
-
-                Button {
-                    showSettlementSheet = true
-                } label: {
-                    Label("Pelunasan & Verifikasi Transfer", systemImage: "checkmark.shield.fill")
-                }
-
-                Button {
-                    showGuestSheet = true
-                } label: {
-                    Label("Tambah Guest Member", systemImage: "person.badge.plus")
-                }
-            }
-
-            // Pending Settlements (Konfirmasi / Tolak oleh Kreditur)
-            let pendingSettlements = viewModel.settlements.filter { $0.settlement.status == .pending }
-            if !pendingSettlements.isEmpty {
-                Section("Pelunasan Menunggu Konfirmasi") {
-                    ForEach(pendingSettlements) { item in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("\(item.fromDisplayName) → \(item.toDisplayName)")
-                                    .font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text(IDRFormatter.format(item.settlement.amountIdr))
-                                    .font(.subheadline.bold())
-                            }
-
-                            if let note = item.settlement.note, !note.isEmpty {
-                                Text(note)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            if item.viewerRole == .creditor {
-                                HStack(spacing: 10) {
-                                    Button("Konfirmasi") {
-                                        let defaultWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
-                                        Task {
-                                            _ = await viewModel.confirmSettlement(
-                                                settlementId: item.settlement.id,
-                                                toWalletId: defaultWalletId
-                                            )
-                                        }
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(.teal)
-
-                                    Button("Tolak", role: .destructive) {
-                                        settlementToReject = item
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            } else {
-                                Text("Menunggu konfirmasi dari \(item.toDisplayName)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
+        ScrollView {
+            VStack(alignment: .leading, spacing: KosFlowMetrics.sectionSpacing) {
+                if let errorMessage = viewModel.errorMessage {
+                    KosFlowErrorBanner(message: errorMessage) {
+                        Task { await viewModel.load() }
                     }
                 }
-            }
 
-            // Recent Processed Settlements
-            let processedSettlements = viewModel.settlements.filter { $0.settlement.status != .pending }
-            if !processedSettlements.isEmpty {
-                Section("Riwayat Pelunasan Terbaru") {
-                    ForEach(processedSettlements.prefix(5)) { item in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text("\(item.fromDisplayName) → \(item.toDisplayName)")
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                                Text(IDRFormatter.format(item.settlement.amountIdr))
-                                    .font(.subheadline.weight(.semibold))
-                            }
-                            HStack(spacing: 6) {
-                                Text(item.settlement.status == .confirmed ? "Terkonfirmasi" : "Ditolak")
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(
-                                        (item.settlement.status == .confirmed ? Color.green : Color.red)
-                                            .opacity(0.15)
-                                    )
-                                    .foregroundStyle(
-                                        item.settlement.status == .confirmed ? .green : .red
-                                    )
-                                    .clipShape(Capsule())
-                                if let reason = item.settlement.rejectionReason,
-                                   item.settlement.status == .rejected {
-                                    Text("Alasan: \(reason)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 2)
+                if let successMessage = viewModel.successMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(KosFlowColors.semanticSuccess)
+                        Text(successMessage)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textPrimary)
                     }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(KosFlowColors.semanticSuccess.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: KosFlowMetrics.insetRadius, style: .continuous))
                 }
-            }
 
-            // Debt Simplification
-            Section("Ringkasan Transfer (Debt Simplification)") {
-                let debts = viewModel.balances?.simplifiedDebts ?? []
-                if debts.isEmpty {
-                    Text("Semua anggota sudah lunas.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                if viewModel.isLoading && viewModel.balances == nil {
+                    KosFlowSkeletonCard(height: 120)
+                    KosFlowSkeletonCard(height: 150)
+                    KosFlowSkeletonCard(height: 140)
                 } else {
-                    ForEach(debts) { debt in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(debt.fromDisplayName) → \(debt.toDisplayName)")
-                                    .font(.subheadline.weight(.medium))
-                                Text("Saran transfer paling ringkas")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(IDRFormatter.format(debt.amountIdr))
-                                .font(.subheadline.bold())
-                                .foregroundStyle(.orange)
-                        }
-                    }
+                    groupOverviewCard
+                    quickActionsRow
+                    debtSimplificationCard
+                    richStatusHistorySection
+                    whatsappShareCard
+                    memberBalancesCard
+                    leaveGroupButton
                 }
             }
-
-            // WhatsApp Share Sheet
-            Section("Bagikan Tagihan ke WhatsApp") {
-                TextField("Nomor Rekening / E-Wallet Anda", text: $paymentAccountInfo)
-                    .font(.subheadline)
-
-                ShareLink(
-                    item: viewModel.buildShareSummaryText(paymentAccountInfo: paymentAccountInfo),
-                    subject: Text("Tagihan Patungan \(group.name)")
-                ) {
-                    Label("Kirim Ringkasan Tagihan (WhatsApp / Share)", systemImage: "square.and.arrow.up")
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.teal)
-                }
-            }
-
-            // Member Balances
-            Section("Saldo Anggota") {
-                let members = viewModel.balances?.memberBalances.filter(\.isActive) ?? []
-                ForEach(members) { member in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(member.displayName)
-                                    .font(.subheadline.weight(.medium))
-                                if member.isGuest {
-                                    Text("Guest")
-                                        .font(.caption2)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.secondary.opacity(0.18))
-                                        .clipShape(Capsule())
-                                }
-                            }
-                            Text(balanceLabel(member.netBalanceIdr))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(IDRFormatter.format(member.netBalanceIdr))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(balanceColor(member.netBalanceIdr))
-                    }
-                }
-            }
-
-            // Soft-leave
-            Section {
-                Button(role: .destructive) {
-                    Task {
-                        let left = await viewModel.leaveGroup()
-                        if left {
-                            onGroupLeft()
-                            dismiss()
-                        }
-                    }
-                } label: {
-                    Label("Keluar dari Grup (Soft-Leave)", systemImage: "rectangle.portrait.and.arrow.right")
-                }
-            } footer: {
-                Text("Anda hanya bisa keluar dari grup jika saldo bersih Anda tepat Rp0.")
-            }
+            .padding(.horizontal, KosFlowMetrics.screenPadding)
+            .padding(.top, 12)
+            .padding(.bottom, KosFlowMetrics.dockBottomClearance)
         }
+        .background(KosFlowColors.bgCanvas.ignoresSafeArea())
         .navigationTitle(group.name)
+        .navigationBarTitleDisplayMode(.large)
         .refreshable {
             await viewModel.load()
         }
@@ -264,7 +92,10 @@ struct GroupDetailView: View {
             await viewModel.load()
         }
         .sheet(isPresented: $showSplitSheet) {
-            GroupSplitExpenseSheet(viewModel: viewModel)
+            GroupSplitExpenseSheet(
+                viewModel: viewModel,
+                currentUserId: session.userId
+            )
         }
         .sheet(isPresented: $showSettlementSheet) {
             SettlementSheetView(viewModel: viewModel, currentUserId: session.userId)
@@ -283,6 +114,433 @@ struct GroupDetailView: View {
                 )
             }
         }
+        .alert("Keluar dari Grup?", isPresented: $showLeaveAlert) {
+            Button("Batal", role: .cancel) {}
+            Button("Keluar", role: .destructive) {
+                Task {
+                    let left = await viewModel.leaveGroup()
+                    if left {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        onGroupLeft()
+                        dismiss()
+                    }
+                }
+            }
+        } message: {
+            Text("Anda hanya dapat keluar dari grup jika saldo bersih Anda tepat Rp0.")
+        }
+    }
+
+    // MARK: - Group Info & Invite Card
+
+    private var groupOverviewCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let desc = group.description, !desc.isEmpty {
+                Text(desc)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+            }
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Kode Undangan")
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                    Text(group.inviteCode)
+                        .font(.system(size: 20, weight: .bold, design: .monospaced))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                }
+
+                Spacer()
+
+                Button {
+                    UIPasteboard.general.string = group.inviteCode
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        copiedInvite = true
+                    }
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copiedInvite = false
+                    }
+                } label: {
+                    Label(copiedInvite ? "Tersalin" : "Salin", systemImage: copiedInvite ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(copiedInvite ? KosFlowColors.semanticSuccess : KosFlowColors.accentPrimary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 40)
+                        .background(
+                            (copiedInvite ? KosFlowColors.semanticSuccess : KosFlowColors.accentPrimary)
+                                .opacity(0.12)
+                        )
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: KosFlowMetrics.insetRadius, style: .continuous)
+                    .fill(KosFlowColors.bgInset)
+            )
+        }
+        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
+    }
+
+    // MARK: - 3-Column Actions
+
+    private var quickActionsRow: some View {
+        HStack(spacing: 12) {
+            KosFlowQuickActionButton(
+                title: "Patungan",
+                systemImage: "plus.circle.fill",
+                isDisabled: viewModel.wallets.isEmpty
+            ) {
+                showSplitSheet = true
+            }
+
+            KosFlowQuickActionButton(
+                title: "Pelunasan",
+                systemImage: "checkmark.shield.fill"
+            ) {
+                showSettlementSheet = true
+            }
+
+            KosFlowQuickActionButton(
+                title: "+ Guest",
+                systemImage: "person.badge.plus"
+            ) {
+                showGuestSheet = true
+            }
+        }
+    }
+
+    // MARK: - Debt Simplification Card
+
+    private var debtSimplificationCard: some View {
+        let debts = viewModel.balances?.simplifiedDebts ?? []
+
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ringkasan Transfer")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+                Text("Saran transfer paling ringkas antar anggota")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+            }
+
+            if debts.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.accentPrimary)
+                    Text("Semua saldo anggota sudah lunas.")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(KosFlowColors.bgInset)
+                .clipShape(RoundedRectangle(cornerRadius: KosFlowMetrics.insetRadius, style: .continuous))
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(debts) { debt in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 5) {
+                                    Text(debt.fromDisplayName)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textPrimary)
+                                    Image(systemName: "arrow.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textTertiary)
+                                    Text(debt.toDisplayName)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textPrimary)
+                                }
+                                .lineLimit(1)
+
+                                Text("Transfer pelunasan")
+                                    .font(.system(size: 12, weight: .regular))
+                                    .foregroundStyle(KosFlowColors.textSecondary)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text(RupiahFormatter.string(from: debt.amountIdr, hidden: isBalanceHidden))
+                                    .font(.system(size: 15, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(KosFlowColors.semanticWarning)
+
+                                if debt.fromMemberId == myMemberId {
+                                    Button("Bayar") {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        showSettlementSheet = true
+                                    }
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.accentPrimary)
+                                }
+                            }
+                        }
+                        .padding(12)
+                        .background(KosFlowColors.bgInset)
+                        .clipShape(RoundedRectangle(cornerRadius: KosFlowMetrics.insetRadius, style: .continuous))
+                    }
+                }
+            }
+        }
+        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
+    }
+
+    // MARK: - Rich Status Cards (Patungan & Pelunasan)
+
+    private var richStatusHistorySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Riwayat Patungan & Pelunasan")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+
+            if pendingSettlements.isEmpty && viewModel.groupTransactions.isEmpty && processedSettlements.isEmpty {
+                KosFlowEmptyStateCard(
+                    icon: "doc.text",
+                    title: "Belum Ada Aktivitas Grup",
+                    message: "Catat pengeluaran patungan atau ajukan pelunasan untuk mulai melacak tagihan grup."
+                )
+            } else {
+                LazyVStack(spacing: 12) {
+                    // Pending settlements first
+                    ForEach(pendingSettlements) { item in
+                        settlementRichCard(item)
+                    }
+
+                    // Group split expenses
+                    ForEach(viewModel.groupTransactions.prefix(10)) { tx in
+                        KosFlowRichStatusCard(
+                            icon: "person.2.fill",
+                            iconTint: KosFlowColors.accentPrimary,
+                            iconBackground: KosFlowColors.accentPrimary.opacity(0.12),
+                            title: tx.note?.isEmpty == false ? tx.note! : "Patungan Grup",
+                            subtitle: "Total tagihan grup",
+                            amountText: RupiahFormatter.string(from: tx.totalAmountIdr, hidden: isBalanceHidden),
+                            dateText: KosFlowDateHelper.shortDate(from: tx.occurredAt),
+                            footerLeftText: "\(group.name) • Bagi Patungan"
+                        ) {
+                            Text("Porsi: \(RupiahFormatter.string(from: tx.personalShareIdr, hidden: isBalanceHidden))")
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(KosFlowColors.accentPrimary)
+                        }
+                    }
+
+                    // Processed settlements
+                    ForEach(processedSettlements.prefix(8)) { item in
+                        settlementRichCard(item)
+                    }
+                }
+            }
+        }
+    }
+
+    private func settlementRichCard(_ item: GroupSettlementItemDTO) -> some View {
+        let status = item.settlement.status
+        let iconTint: Color = switch status {
+        case .confirmed: KosFlowColors.accentPrimary
+        case .pending: KosFlowColors.semanticWarning
+        case .rejected: KosFlowColors.semanticDanger
+        }
+
+        let subtitle: String = {
+            if status == .rejected, let reason = item.settlement.rejectionReason, !reason.isEmpty {
+                return "Alasan: \(reason)"
+            }
+            if let note = item.settlement.note, !note.isEmpty {
+                return note
+            }
+            return status == .pending ? "Pengajuan pelunasan" : "Pelunasan grup"
+        }()
+
+        return KosFlowRichStatusCard(
+            icon: status == .confirmed ? "checkmark.circle.fill" : (status == .pending ? "clock.fill" : "xmark.circle.fill"),
+            iconTint: iconTint,
+            iconBackground: iconTint.opacity(0.14),
+            title: "\(item.fromDisplayName) ke \(item.toDisplayName)",
+            subtitle: subtitle,
+            amountText: RupiahFormatter.string(from: item.settlement.amountIdr, hidden: isBalanceHidden),
+            dateText: KosFlowDateHelper.shortDate(from: item.settlement.createdAt),
+            footerLeftText: "\(group.name) • Pelunasan"
+        ) {
+            switch status {
+            case .confirmed:
+                Text("Lunas")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.accentPrimary)
+
+            case .rejected:
+                Text("Ditolak")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.semanticDanger)
+
+            case .pending:
+                if item.viewerRole == .creditor {
+                    HStack(spacing: 8) {
+                        Button("Tolak") {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            settlementToReject = item
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.semanticDanger)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(KosFlowColors.semanticDanger.opacity(0.12))
+                        .clipShape(Capsule())
+                        .disabled(isConfirmingId == item.settlement.id)
+
+                        Button("Konfirmasi") {
+                            let defaultWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
+                            Task {
+                                isConfirmingId = item.settlement.id
+                                let ok = await viewModel.confirmSettlement(
+                                    settlementId: item.settlement.id,
+                                    toWalletId: defaultWalletId
+                                )
+                                isConfirmingId = nil
+                                if ok {
+                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                }
+                            }
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(KosFlowColors.accentPrimary)
+                        .clipShape(Capsule())
+                        .disabled(isConfirmingId == item.settlement.id)
+                    }
+                } else {
+                    Text("Menunggu Konfirmasi")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.semanticWarning)
+                }
+            }
+        }
+    }
+
+    // MARK: - WhatsApp Share Card
+
+    private var whatsappShareCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Bagikan Tagihan ke WhatsApp")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+
+            TextField("Rekening / E-Wallet Anda (mis. BCA 1234567890)", text: $paymentAccountInfo)
+                .font(.system(size: 14))
+                .padding(12)
+                .background(KosFlowColors.bgInset)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            ShareLink(
+                item: viewModel.buildShareSummaryText(paymentAccountInfo: paymentAccountInfo),
+                subject: Text("Tagihan Patungan \(group.name)")
+            ) {
+                Label("Kirim Ringkasan Tagihan", systemImage: "square.and.arrow.up")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(KosFlowColors.accentPrimary)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
+    }
+
+    // MARK: - Member Balances Card
+
+    private var memberBalancesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Saldo Anggota (\(activeMembers.count))")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+
+            if activeMembers.isEmpty {
+                Text("Belum ada data anggota.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(Array(activeMembers.enumerated()), id: \.element.id) { index, member in
+                        HStack(spacing: 12) {
+                            KosFlowAvatarBadge(name: member.displayName, size: 36)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(member.displayName)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textPrimary)
+                                        .lineLimit(1)
+
+                                    if member.isGuest {
+                                        Text("Guest")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(KosFlowColors.textSecondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(KosFlowColors.bgInset)
+                                            .clipShape(Capsule())
+                                    }
+                                }
+
+                                Text(balanceLabel(member.netBalanceIdr))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(KosFlowColors.textSecondary)
+                            }
+
+                            Spacer()
+
+                            Text(RupiahFormatter.string(from: member.netBalanceIdr, hidden: isBalanceHidden))
+                                .font(.system(size: 14, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(balanceColor(member.netBalanceIdr))
+                        }
+
+                        if index < activeMembers.count - 1 {
+                            Rectangle()
+                                .fill(KosFlowColors.borderSubtle)
+                                .frame(height: 1)
+                                .padding(.leading, 48)
+                        }
+                    }
+                }
+            }
+        }
+        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
+    }
+
+    // MARK: - Soft Leave Button
+
+    private var leaveGroupButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showLeaveAlert = true
+        } label: {
+            Label("Keluar dari Grup (Soft-Leave)", systemImage: "rectangle.portrait.and.arrow.right")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(KosFlowColors.semanticDanger)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(KosFlowColors.bgCard)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(KosFlowColors.semanticDanger.opacity(0.24), lineWidth: 1)
+                        )
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private func balanceLabel(_ amount: Int64) -> String {
@@ -292,15 +550,19 @@ struct GroupDetailView: View {
     }
 
     private func balanceColor(_ amount: Int64) -> Color {
-        if amount > 0 { return .green }
-        if amount < 0 { return .red }
-        return .secondary
+        if amount > 0 { return KosFlowColors.semanticSuccess }
+        if amount < 0 { return KosFlowColors.semanticDanger }
+        return KosFlowColors.textSecondary
     }
 }
 
 struct GroupSplitExpenseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let viewModel: GroupDetailViewModel
+    var currentUserId: String? = nil
+    var availableGroups: [GroupDTO] = []
+    @Binding var selectedGroupId: String
+    var onSelectGroup: ((GroupDTO) -> Void)? = nil
 
     @State private var selectedWalletId: String = ""
     @State private var totalAmountText: String = ""
@@ -310,97 +572,302 @@ struct GroupSplitExpenseSheet: View {
     @State private var exactAmountTexts: [String: String] = [:]
     @State private var isSaving = false
 
+    init(
+        viewModel: GroupDetailViewModel,
+        currentUserId: String? = nil,
+        availableGroups: [GroupDTO] = [],
+        selectedGroupId: Binding<String> = .constant(""),
+        onSelectGroup: ((GroupDTO) -> Void)? = nil
+    ) {
+        self.viewModel = viewModel
+        self.currentUserId = currentUserId
+        self.availableGroups = availableGroups
+        self._selectedGroupId = selectedGroupId
+        self.onSelectGroup = onSelectGroup
+    }
+
     private var activeMembers: [MemberBalanceDTO] {
         (viewModel.balances?.memberBalances ?? []).filter(\.isActive)
     }
 
+    private var totalAmountIdr: Int64 {
+        Int64(totalAmountText) ?? 0
+    }
+
+    private var payerMemberId: String? {
+        guard let currentUserId else { return nil }
+        return activeMembers.first(where: { $0.userId == currentUserId })?.memberId
+    }
+
+    private var equalBaseShareIdr: Int64 {
+        let count = Int64(selectedMemberIds.count)
+        guard count > 0, totalAmountIdr > 0 else { return 0 }
+        return totalAmountIdr / count
+    }
+
+    private var exactAllocationsSumIdr: Int64 {
+        activeMembers.reduce(Int64(0)) { partial, member in
+            let val = Int64(exactAmountTexts[member.memberId] ?? "") ?? 0
+            return partial + max(0, val)
+        }
+    }
+
+    private var previewPersonalShareIdr: Int64 {
+        guard totalAmountIdr > 0 else { return 0 }
+        switch splitMethod {
+        case .equal:
+            let count = Int64(selectedMemberIds.count)
+            guard count > 0 else { return 0 }
+            let base = totalAmountIdr / count
+            let remainder = totalAmountIdr - base * count
+            let payerIncluded = payerMemberId.map { selectedMemberIds.contains($0) } ?? true
+            return payerIncluded ? (base + remainder) : 0
+        case .exact:
+            guard let payerMemberId else { return 0 }
+            return max(0, Int64(exactAmountTexts[payerMemberId] ?? "") ?? 0)
+        }
+    }
+
+    private var previewReceivableIdr: Int64 {
+        max(0, totalAmountIdr - previewPersonalShareIdr)
+    }
+
+    private var isFormValid: Bool {
+        guard totalAmountIdr > 0, !selectedWalletId.isEmpty else { return false }
+        if splitMethod == .equal {
+            return !selectedMemberIds.isEmpty
+        }
+        return exactAllocationsSumIdr > 0
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Detail Pembayaran") {
-                    Picker("Dompet Pentalang", selection: $selectedWalletId) {
-                        ForEach(viewModel.wallets) { wallet in
-                            Text("\(wallet.name) (\(IDRFormatter.format(wallet.balanceIdr)))")
-                                .tag(wallet.id)
-                        }
-                    }
+        KosFlowSheetScaffold(
+            title: "Catat Patungan",
+            onClose: { dismiss() },
+            errorMessage: viewModel.errorMessage,
+            primaryTitle: "Simpan Patungan",
+            primaryStyle: .dark,
+            isPrimaryLoading: isSaving,
+            isPrimaryDisabled: !isFormValid,
+            onPrimaryTap: { Task { await save() } }
+        ) {
+            KosFlowHeroAmountCard(
+                label: "Total Tagihan Patungan",
+                amountText: $totalAmountText
+            )
 
-                    TextField("Total Tagihan (Rp)", text: $totalAmountText)
-                        .keyboardType(.numberPad)
+            KosFlowPillSwitcher(
+                options: SplitMethod.allCases,
+                selection: $splitMethod,
+                label: { $0.displayName }
+            )
 
-                    TextField("Keterangan (mis. Listrik / Galon)", text: $note)
-                }
+            // Grup, Dompet & Keterangan card
+            VStack(alignment: .leading, spacing: 14) {
+                if availableGroups.count > 1 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Grup Kos")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textSecondary)
 
-                Section("Metode Pembagian") {
-                    Picker("Metode", selection: $splitMethod) {
-                        ForEach(SplitMethod.allCases) { method in
-                            Text(method.displayName).tag(method)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                Section("Peserta Patungan") {
-                    if splitMethod == .equal {
-                        ForEach(activeMembers) { member in
-                            Button {
-                                toggleMember(member.memberId)
-                            } label: {
-                                HStack {
-                                    Image(
-                                        systemName: selectedMemberIds.contains(member.memberId)
-                                            ? "checkmark.circle.fill"
-                                            : "circle"
-                                    )
-                                    .foregroundStyle(.teal)
-                                    Text(member.displayName)
-                                        .foregroundStyle(.primary)
-                                    Spacer()
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(availableGroups) { grp in
+                                    let isCurrent = grp.id == selectedGroupId
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        selectedGroupId = grp.id
+                                        onSelectGroup?(grp)
+                                    } label: {
+                                        Text(grp.name)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(isCurrent ? Color.white : KosFlowColors.textPrimary)
+                                            .padding(.horizontal, 14)
+                                            .frame(height: 38)
+                                            .background(
+                                                Capsule()
+                                                    .fill(isCurrent ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
-                    } else {
-                        ForEach(activeMembers) { member in
-                            HStack {
-                                Text(member.displayName)
-                                Spacer()
-                                TextField(
-                                    "Rp",
-                                    text: Binding(
-                                        get: { exactAmountTexts[member.memberId] ?? "" },
-                                        set: { exactAmountTexts[member.memberId] = $0 }
-                                    )
-                                )
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 120)
+                    }
+
+                    KosFlowFieldDivider()
+                }
+
+                KosFlowWalletChipSelector(
+                    title: "Dompet Pentalang",
+                    wallets: viewModel.wallets,
+                    selectedWalletId: $selectedWalletId
+                )
+
+                KosFlowFieldDivider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Keterangan")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+
+                    TextField("Mis. Listrik, Galon, WiFi Kos", text: $note)
+                        .font(.system(size: 14))
+                        .padding(12)
+                        .background(KosFlowColors.bgInset)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                        )
+                }
+            }
+            .kosFlowCard(radius: 20, padding: 16)
+
+            // Peserta Patungan card
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Peserta Patungan")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                    Spacer()
+                    if splitMethod == .equal {
+                        Text("\(selectedMemberIds.count)/\(activeMembers.count) dipilih")
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                    }
+                }
+
+                if activeMembers.isEmpty {
+                    Text("Belum ada anggota aktif di grup ini.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(activeMembers.enumerated()), id: \.element.id) { index, member in
+                            if splitMethod == .equal {
+                                let isSelected = selectedMemberIds.contains(member.memberId)
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    toggleMember(member.memberId)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        KosFlowAvatarBadge(name: member.displayName, size: 34)
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(member.displayName)
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundStyle(KosFlowColors.textPrimary)
+                                            if isSelected && equalBaseShareIdr > 0 {
+                                                Text(RupiahFormatter.string(from: equalBaseShareIdr))
+                                                    .font(.system(size: 12, weight: .medium))
+                                                    .monospacedDigit()
+                                                    .foregroundStyle(KosFlowColors.textSecondary)
+                                            }
+                                        }
+
+                                        Spacer()
+
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 22))
+                                            .foregroundStyle(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.textTertiary)
+                                    }
+                                    .padding(.vertical, 10)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                HStack(spacing: 12) {
+                                    KosFlowAvatarBadge(name: member.displayName, size: 34)
+
+                                    Text(member.displayName)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textPrimary)
+                                        .lineLimit(1)
+
+                                    Spacer()
+
+                                    HStack(spacing: 4) {
+                                        Text("Rp")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(KosFlowColors.textSecondary)
+                                        TextField(
+                                            "0",
+                                            text: Binding(
+                                                get: { exactAmountTexts[member.memberId] ?? "" },
+                                                set: { exactAmountTexts[member.memberId] = $0.filter(\.isNumber) }
+                                            )
+                                        )
+                                        .keyboardType(.numberPad)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .monospacedDigit()
+                                        .multilineTextAlignment(.trailing)
+                                        .frame(width: 96)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(KosFlowColors.bgInset)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .padding(.vertical, 8)
+                            }
+
+                            if index < activeMembers.count - 1 {
+                                KosFlowFieldDivider()
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("Patungan Baru")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Batal") { dismiss() }
+            .kosFlowCard(radius: 20, padding: 16)
+        } footerAccessory: {
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Text("Beban Pribadi: \(RupiahFormatter.string(from: previewPersonalShareIdr))")
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                    Text("•")
+                        .foregroundStyle(KosFlowColors.textTertiary)
+                    Text("Piutang: \(RupiahFormatter.string(from: previewReceivableIdr))")
+                        .foregroundStyle(KosFlowColors.semanticSuccess)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Simpan") {
-                        Task { await save() }
-                    }
-                    .disabled(isSaving || Int64(totalAmountText) == nil || selectedWalletId.isEmpty)
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+
+                if splitMethod == .exact && totalAmountIdr > 0 && exactAllocationsSumIdr != totalAmountIdr {
+                    Text("Total alokasi: \(RupiahFormatter.string(from: exactAllocationsSumIdr)) / \(RupiahFormatter.string(from: totalAmountIdr))")
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(KosFlowColors.semanticWarning)
                 }
             }
-            .onAppear {
-                if selectedWalletId.isEmpty {
-                    selectedWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
-                        ?? viewModel.wallets.first?.id
-                        ?? ""
-                }
-                if selectedMemberIds.isEmpty {
-                    selectedMemberIds = Set(activeMembers.map(\.memberId))
-                }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(KosFlowColors.bgInset)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
+            )
+        }
+        .onAppear {
+            if selectedWalletId.isEmpty {
+                selectedWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
+                    ?? viewModel.wallets.first?.id
+                    ?? ""
             }
+            if selectedMemberIds.isEmpty {
+                selectedMemberIds = Set(activeMembers.map(\.memberId))
+            }
+        }
+        .onChange(of: viewModel.group.id) { _, _ in
+            selectedMemberIds = Set(activeMembers.map(\.memberId))
+            exactAmountTexts = [:]
         }
     }
 
@@ -433,7 +900,10 @@ struct GroupSplitExpenseSheet: View {
             exactAllocations: allocations
         )
         isSaving = false
-        if ok { dismiss() }
+        if ok {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+        }
     }
 }
 
@@ -443,30 +913,51 @@ struct AddGuestMemberSheet: View {
     @State private var displayName = ""
     @State private var isSaving = false
 
+    private var trimmedName: String {
+        displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Nama Guest Member (mis. Budi Kamar 4)", text: $displayName)
-            }
-            .navigationTitle("Tambah Guest")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Batal") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Tambah") {
-                        Task {
-                            isSaving = true
-                            let ok = await viewModel.addGuestMember(
-                                displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-                            )
-                            isSaving = false
-                            if ok { dismiss() }
-                        }
+        KosFlowSheetScaffold(
+            title: "Tambah Guest",
+            onClose: { dismiss() },
+            errorMessage: viewModel.errorMessage,
+            primaryTitle: "Tambah Anggota",
+            primaryStyle: .dark,
+            isPrimaryLoading: isSaving,
+            isPrimaryDisabled: trimmedName.isEmpty,
+            onPrimaryTap: {
+                Task {
+                    isSaving = true
+                    let ok = await viewModel.addGuestMember(displayName: trimmedName)
+                    isSaving = false
+                    if ok {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        dismiss()
                     }
-                    .disabled(isSaving || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Nama Anggota Guest")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+
+                TextField("Mis. Budi Kamar 4", text: $displayName)
+                    .font(.system(size: 15))
+                    .padding(14)
+                    .background(KosFlowColors.bgInset)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
+
+                Text("Anggota guest ikut terhitung di pembagian tagihan tanpa perlu membuat akun terlebih dahulu.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+            }
+            .kosFlowCard(radius: 20, padding: 18)
         }
     }
 }

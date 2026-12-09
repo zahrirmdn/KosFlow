@@ -3,6 +3,8 @@ import { and, eq, isNull, or } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { billPayments, categories, recurringBills, wallets } from '../db/schema.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
+import { getBillingCycleRange } from '../lib/date-cycle.js';
+import { getUserPaydayDay } from '../services/account.service.js';
 import { AppError } from '../services/errors.js';
 import {
   computeBillMonthStatus,
@@ -158,6 +160,8 @@ billsRoutes.openapi(createBillRoute, async (c) => {
     })
     .returning();
 
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth } = getBillingCycleRange(undefined, paydayDay);
   const today = getTodayWib();
   return c.json(
     {
@@ -175,7 +179,7 @@ billsRoutes.openapi(createBillRoute, async (c) => {
         isActive: created!.isActive,
         monthStatus: computeBillMonthStatus({
           dueDay: created!.dueDay,
-          monthKey: today.monthKey,
+          monthKey: periodMonth,
           hasPayment: false,
           todayWib: today,
         }),
@@ -266,11 +270,19 @@ billsRoutes.openapi(updateBillRoute, async (c) => {
     .where(and(eq(recurringBills.id, id), eq(recurringBills.userId, userId)))
     .returning();
 
+  const paydayDay = await getUserPaydayDay(userId);
+  const { periodMonth } = getBillingCycleRange(undefined, paydayDay);
   const today = getTodayWib();
   const [payment] = await db
     .select()
     .from(billPayments)
-    .where(and(eq(billPayments.recurringBillId, id), eq(billPayments.monthKey, today.monthKey)))
+    .where(
+      and(
+        eq(billPayments.recurringBillId, id),
+        eq(billPayments.userId, userId),
+        eq(billPayments.monthKey, periodMonth)
+      )
+    )
     .limit(1);
 
   let walletName: string | null = null;
@@ -278,7 +290,7 @@ billsRoutes.openapi(updateBillRoute, async (c) => {
     const [w] = await db
       .select({ name: wallets.name })
       .from(wallets)
-      .where(eq(wallets.id, updated!.walletId))
+      .where(and(eq(wallets.id, updated!.walletId), eq(wallets.userId, userId)))
       .limit(1);
     walletName = w?.name ?? null;
   }
@@ -299,7 +311,7 @@ billsRoutes.openapi(updateBillRoute, async (c) => {
         isActive: updated!.isActive,
         monthStatus: computeBillMonthStatus({
           dueDay: updated!.dueDay,
-          monthKey: today.monthKey,
+          monthKey: periodMonth,
           hasPayment: Boolean(payment),
           todayWib: today,
         }),

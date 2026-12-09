@@ -30,6 +30,20 @@
 		01DFC6C5AA94E085A52E5059 /* KosFlowShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF909F5F1045C2EABE7FF43 /* KosFlowShortcuts.swift */; };
 		F330A74AC85A484CF01CA6A9 /* LogTransactionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691978C9C2C0CF029C3E8ECF /* LogTransactionIntent.swift */; };
 		7A34DC0D519C3FC850C03A8F /* VerifyTransferIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27EF008ADF99EFABA9D93F3B /* VerifyTransferIntent.swift */; };
+		A1B2C3D4E5F60718293A4B5C /* KosFlowTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5061728394A5B6C /* KosFlowTheme.swift */; };
+		A20000000000000000000001 /* BillNotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* BillNotificationManager.swift */; };
+		A20000000000000000000002 /* BudgetAnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* BudgetAnalyticsView.swift */; };
+		A20000000000000000000003 /* BudgetAnalyticsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000003 /* BudgetAnalyticsViewModel.swift */; };
+		A20000000000000000000004 /* BillsTrackerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* BillsTrackerView.swift */; };
+		A20000000000000000000005 /* BillsTrackerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000005 /* BillsTrackerViewModel.swift */; };
+		A30000000000000000000001 /* GoalsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000001 /* GoalsViewModel.swift */; };
+		A30000000000000000000002 /* GoalsTrackerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* GoalsTrackerView.swift */; };
+		A30000000000000000000003 /* GoalDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000003 /* GoalDetailView.swift */; };
+		A40000000000000000000001 /* OfflineCacheStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000001 /* OfflineCacheStore.swift */; };
+		A40000000000000000000002 /* BiometricLockManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000002 /* BiometricLockManager.swift */; };
+		A40000000000000000000003 /* BiometricLockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000003 /* BiometricLockView.swift */; };
+		A40000000000000000000004 /* ImageUploadService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000004 /* ImageUploadService.swift */; };
+		A40000000000000000000005 /* ProfileManagementSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000005 /* ProfileManagementSheets.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -59,6 +73,20 @@
 		D4379ECE4FF76C8B7F3FE3E2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
 		0E02801FA702AFB745F9923B /* KosFlow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "KosFlow.entitlements"; sourceTree = "<group>"; };
 		F8A95F6CA59806AE8AB47847 /* KosFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KosFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1C2D3E4F5061728394A5B6C /* KosFlowTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowTheme.swift"; sourceTree = "<group>"; };
+		B20000000000000000000001 /* BillNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BillNotificationManager.swift"; sourceTree = "<group>"; };
+		B20000000000000000000002 /* BudgetAnalyticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BudgetAnalyticsView.swift"; sourceTree = "<group>"; };
+		B20000000000000000000003 /* BudgetAnalyticsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BudgetAnalyticsViewModel.swift"; sourceTree = "<group>"; };
+		B20000000000000000000004 /* BillsTrackerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BillsTrackerView.swift"; sourceTree = "<group>"; };
+		B20000000000000000000005 /* BillsTrackerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BillsTrackerViewModel.swift"; sourceTree = "<group>"; };
+		B30000000000000000000001 /* GoalsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoalsViewModel.swift"; sourceTree = "<group>"; };
+		B30000000000000000000002 /* GoalsTrackerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoalsTrackerView.swift"; sourceTree = "<group>"; };
+		B30000000000000000000003 /* GoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoalDetailView.swift"; sourceTree = "<group>"; };
+		B40000000000000000000001 /* OfflineCacheStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflineCacheStore.swift"; sourceTree = "<group>"; };
+		B40000000000000000000002 /* BiometricLockManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BiometricLockManager.swift"; sourceTree = "<group>"; };
+		B40000000000000000000003 /* BiometricLockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BiometricLockView.swift"; sourceTree = "<group>"; };
+		B40000000000000000000004 /* ImageUploadService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImageUploadService.swift"; sourceTree = "<group>"; };
+		B40000000000000000000005 /* ProfileManagementSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileManagementSheets.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -114,11 +142,38 @@
 		35D315DEBBF45F223B169A61 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				C1D2E3F405162738495A6B7C /* DesignSystem */,
 				58A7C1C28A466D7C1F89767F /* Network */,
+				C20000000000000000000001 /* Notifications */,
 				858964B697BCC252A5DCF6C3 /* OCR */,
 				391D399A901B3B891482520A /* Security */,
+				C40000000000000000000001 /* Storage */,
 			);
 			path = "Core";
+			sourceTree = "<group>";
+		};
+		C40000000000000000000001 /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				B40000000000000000000001 /* OfflineCacheStore.swift */,
+			);
+			path = "Storage";
+			sourceTree = "<group>";
+		};
+		C20000000000000000000001 /* Notifications */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000001 /* BillNotificationManager.swift */,
+			);
+			path = "Notifications";
+			sourceTree = "<group>";
+		};
+		C1D2E3F405162738495A6B7C /* DesignSystem */ = {
+			isa = PBXGroup;
+			children = (
+				B1C2D3E4F5061728394A5B6C /* KosFlowTheme.swift */,
+			);
+			path = "DesignSystem";
 			sourceTree = "<group>";
 		};
 		58A7C1C28A466D7C1F89767F /* Network */ = {
@@ -126,6 +181,7 @@
 			children = (
 				CBE2F6BAC3E8F1954B5234FF /* APIClient.swift */,
 				65149EDC49FEAEC29A260D70 /* APIModels.swift */,
+				B40000000000000000000004 /* ImageUploadService.swift */,
 			);
 			path = "Network";
 			sourceTree = "<group>";
@@ -141,6 +197,8 @@
 		391D399A901B3B891482520A /* Security */ = {
 			isa = PBXGroup;
 			children = (
+				B40000000000000000000002 /* BiometricLockManager.swift */,
+				B40000000000000000000003 /* BiometricLockView.swift */,
 				E26663099D9534F850020370 /* KeychainManager.swift */,
 			);
 			path = "Security";
@@ -150,12 +208,43 @@
 			isa = PBXGroup;
 			children = (
 				449D9955D41B727CBAD87A2C /* Auth */,
+				C20000000000000000000003 /* Bills */,
+				C20000000000000000000002 /* Budgets */,
 				F1EB4C128DD3C7054B08640B /* Dashboard */,
+				C30000000000000000000001 /* Goals */,
 				ACB59FA0D5522187376BFA5C /* Groups */,
 				39CDF19DDE9DF0883B96E30D /* Settlements */,
 				7472C10F9E5D1C1AC6BE990E /* Wallets */,
 			);
 			path = "Features";
+			sourceTree = "<group>";
+		};
+		C20000000000000000000002 /* Budgets */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000002 /* BudgetAnalyticsView.swift */,
+				B20000000000000000000003 /* BudgetAnalyticsViewModel.swift */,
+			);
+			path = "Budgets";
+			sourceTree = "<group>";
+		};
+		C20000000000000000000003 /* Bills */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000004 /* BillsTrackerView.swift */,
+				B20000000000000000000005 /* BillsTrackerViewModel.swift */,
+			);
+			path = "Bills";
+			sourceTree = "<group>";
+		};
+		C30000000000000000000001 /* Goals */ = {
+			isa = PBXGroup;
+			children = (
+				B30000000000000000000001 /* GoalsViewModel.swift */,
+				B30000000000000000000002 /* GoalsTrackerView.swift */,
+				B30000000000000000000003 /* GoalDetailView.swift */,
+			);
+			path = "Goals";
 			sourceTree = "<group>";
 		};
 		449D9955D41B727CBAD87A2C /* Auth */ = {
@@ -199,6 +288,7 @@
 		7472C10F9E5D1C1AC6BE990E /* Wallets */ = {
 			isa = PBXGroup;
 			children = (
+				B40000000000000000000005 /* ProfileManagementSheets.swift */,
 				B61FAAACEB5B5EB40B80D489 /* ProfileView.swift */,
 				A133C82ADBE65F1CFACF3F9E /* WalletsView.swift */,
 				529E76E25CB3C60E1A08865B /* WalletsViewModel.swift */,
@@ -302,6 +392,20 @@
 				01DFC6C5AA94E085A52E5059 /* KosFlowShortcuts.swift in Sources */,
 				F330A74AC85A484CF01CA6A9 /* LogTransactionIntent.swift in Sources */,
 				7A34DC0D519C3FC850C03A8F /* VerifyTransferIntent.swift in Sources */,
+				A1B2C3D4E5F60718293A4B5C /* KosFlowTheme.swift in Sources */,
+				A20000000000000000000001 /* BillNotificationManager.swift in Sources */,
+				A20000000000000000000002 /* BudgetAnalyticsView.swift in Sources */,
+				A20000000000000000000003 /* BudgetAnalyticsViewModel.swift in Sources */,
+				A20000000000000000000004 /* BillsTrackerView.swift in Sources */,
+				A20000000000000000000005 /* BillsTrackerViewModel.swift in Sources */,
+				A30000000000000000000001 /* GoalsViewModel.swift in Sources */,
+				A30000000000000000000002 /* GoalsTrackerView.swift in Sources */,
+				A30000000000000000000003 /* GoalDetailView.swift in Sources */,
+				A40000000000000000000001 /* OfflineCacheStore.swift in Sources */,
+				A40000000000000000000002 /* BiometricLockManager.swift in Sources */,
+				A40000000000000000000003 /* BiometricLockView.swift in Sources */,
+				A40000000000000000000004 /* ImageUploadService.swift in Sources */,
+				A40000000000000000000005 /* ProfileManagementSheets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

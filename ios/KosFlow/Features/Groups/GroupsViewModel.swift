@@ -5,6 +5,7 @@ import Observation
 @MainActor
 final class GroupsViewModel {
     var groups: [GroupDTO] = []
+    var memberCounts: [String: Int] = [:]
     var isLoading: Bool = false
     var errorMessage: String?
 
@@ -14,9 +15,31 @@ final class GroupsViewModel {
         defer { isLoading = false }
 
         do {
-            groups = try await APIClient.shared.fetchGroups()
+            let fetchedGroups = try await APIClient.shared.fetchGroups()
+            groups = fetchedGroups
+            memberCounts = await fetchMemberCounts(for: fetchedGroups)
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func fetchMemberCounts(for groups: [GroupDTO]) async -> [String: Int] {
+        guard !groups.isEmpty else { return [:] }
+        return await withTaskGroup(of: (String, Int?).self) { taskGroup in
+            for group in groups {
+                taskGroup.addTask {
+                    let balances = try? await APIClient.shared.fetchGroupBalances(groupId: group.id)
+                    let activeCount = balances?.memberBalances.filter(\.isActive).count
+                    return (group.id, activeCount)
+                }
+            }
+            var counts: [String: Int] = [:]
+            for await (groupId, count) in taskGroup {
+                if let count {
+                    counts[groupId] = count
+                }
+            }
+            return counts
         }
     }
 
@@ -58,6 +81,7 @@ final class GroupDetailViewModel {
     let group: GroupDTO
     var balances: GroupBalancesResponse?
     var settlements: [GroupSettlementItemDTO] = []
+    var groupTransactions: [TransactionDTO] = []
     var wallets: [WalletDTO] = []
     var isLoading: Bool = false
     var errorMessage: String?
@@ -76,14 +100,17 @@ final class GroupDetailViewModel {
             async let balancesTask = APIClient.shared.fetchGroupBalances(groupId: group.id)
             async let settlementsTask = APIClient.shared.fetchGroupSettlements(groupId: group.id)
             async let walletsTask = APIClient.shared.fetchWallets()
-            let (fetchedBalances, fetchedSettlements, fetchedWallets) = try await (
+            async let txTask = APIClient.shared.fetchTransactions(groupId: group.id, limit: 30)
+            let (fetchedBalances, fetchedSettlements, fetchedWallets, fetchedTxs) = try await (
                 balancesTask,
                 settlementsTask,
-                walletsTask
+                walletsTask,
+                txTask
             )
             balances = fetchedBalances
             settlements = fetchedSettlements
             wallets = fetchedWallets
+            groupTransactions = fetchedTxs
         } catch {
             errorMessage = error.localizedDescription
         }

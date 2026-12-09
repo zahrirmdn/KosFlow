@@ -7,6 +7,17 @@ enum APIClientError: LocalizedError, Sendable {
     case decodingError(String)
     case networkError(String)
 
+    var isLikelyOffline: Bool {
+        switch self {
+        case .networkError:
+            return true
+        case .serverError(let statusCode, _, _):
+            return [502, 503, 504].contains(statusCode)
+        default:
+            return false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .invalidURL:
@@ -293,6 +304,250 @@ final class APIClient: Sendable {
         )
     }
 
+    // MARK: - Budgets Endpoints (v1.2)
+
+    func fetchBudgets(month: String? = nil) async throws -> BudgetsSummaryResponse {
+        var queryItems: [URLQueryItem] = []
+        if let month {
+            queryItems.append(URLQueryItem(name: "month", value: month))
+        }
+        return try await request(
+            method: "GET",
+            path: "/budgets",
+            queryItems: queryItems
+        )
+    }
+
+    func updateBudgets(
+        month: String,
+        items: [UpsertBudgetItemRequest]
+    ) async throws -> BudgetsSummaryResponse {
+        try await request(
+            method: "PUT",
+            path: "/budgets",
+            body: PutBudgetsRequest(month: month, items: items)
+        )
+    }
+
+    // MARK: - Recurring Bills Endpoints (v1.2)
+
+    func fetchBills(month: String? = nil) async throws -> BillsListResponse {
+        var queryItems: [URLQueryItem] = []
+        if let month {
+            queryItems.append(URLQueryItem(name: "month", value: month))
+        }
+        return try await request(
+            method: "GET",
+            path: "/bills",
+            queryItems: queryItems
+        )
+    }
+
+    func createBill(_ payload: CreateBillRequest) async throws -> RecurringBillDTO {
+        let response: BillMutationResponse = try await request(
+            method: "POST",
+            path: "/bills",
+            body: payload
+        )
+        return response.bill
+    }
+
+    func updateBill(id: String, payload: UpdateBillRequest) async throws -> RecurringBillDTO {
+        let response: BillMutationResponse = try await request(
+            method: "PATCH",
+            path: "/bills/\(id)",
+            body: payload
+        )
+        return response.bill
+    }
+
+    func deleteBill(id: String) async throws {
+        let _: DeleteBillResponse = try await request(
+            method: "DELETE",
+            path: "/bills/\(id)"
+        )
+    }
+
+    func payBill(id: String, payload: PayBillRequest) async throws -> PayBillResponse {
+        try await request(
+            method: "POST",
+            path: "/bills/\(id)/pay",
+            body: payload
+        )
+    }
+
+    // MARK: - Analytics Endpoints (v1.2)
+
+    func fetchMonthlyAnalytics(month: String? = nil) async throws -> MonthlyAnalyticsResponse {
+        var queryItems: [URLQueryItem] = []
+        if let month {
+            queryItems.append(URLQueryItem(name: "month", value: month))
+        }
+        return try await request(
+            method: "GET",
+            path: "/analytics/monthly",
+            queryItems: queryItems
+        )
+    }
+
+    // MARK: - Savings & Goals Endpoints (v1.3)
+
+    func fetchGoals(month: String? = nil) async throws -> GoalsListResponse {
+        var queryItems: [URLQueryItem] = []
+        if let month {
+            queryItems.append(URLQueryItem(name: "month", value: month))
+        }
+        return try await request(
+            method: "GET",
+            path: "/goals",
+            queryItems: queryItems
+        )
+    }
+
+    func createGoal(_ payload: CreateGoalRequest) async throws -> FinancialGoalDTO {
+        let response: GoalMutationResponse = try await request(
+            method: "POST",
+            path: "/goals",
+            body: payload
+        )
+        return response.goal
+    }
+
+    func updateGoal(id: String, payload: UpdateGoalRequest) async throws -> FinancialGoalDTO {
+        let response: GoalMutationResponse = try await request(
+            method: "PATCH",
+            path: "/goals/\(id)",
+            body: payload
+        )
+        return response.goal
+    }
+
+    func deleteGoal(id: String) async throws {
+        let _: DeleteGoalResourceResponse = try await request(
+            method: "DELETE",
+            path: "/goals/\(id)"
+        )
+    }
+
+    func createGoalStep(goalId: String, payload: CreateGoalStepRequest) async throws -> GoalStepDTO {
+        let response: GoalStepMutationResponse = try await request(
+            method: "POST",
+            path: "/goals/\(goalId)/steps",
+            body: payload
+        )
+        return response.step
+    }
+
+    func updateGoalStep(
+        goalId: String,
+        stepId: String,
+        payload: UpdateGoalStepRequest
+    ) async throws -> GoalStepDTO {
+        let response: GoalStepMutationResponse = try await request(
+            method: "PATCH",
+            path: "/goals/\(goalId)/steps/\(stepId)",
+            body: payload
+        )
+        return response.step
+    }
+
+    func deleteGoalStep(goalId: String, stepId: String) async throws {
+        let _: DeleteGoalResourceResponse = try await request(
+            method: "DELETE",
+            path: "/goals/\(goalId)/steps/\(stepId)"
+        )
+    }
+
+    func contributeToGoal(
+        goalId: String,
+        payload: ContributeGoalRequest
+    ) async throws -> ContributeGoalResponse {
+        try await request(
+            method: "POST",
+            path: "/goals/\(goalId)/contribute",
+            body: payload,
+            idempotencyKey: payload.idempotencyKey ?? UUID().uuidString
+        )
+    }
+
+    // MARK: - Fase 3 (v2.0): Profile, Account Deletion, CSV Export/Import, R2 Presign
+
+    func fetchMe() async throws -> UserDTO {
+        try await request(method: "GET", path: "/auth/me")
+    }
+
+    func updateMe(_ payload: UpdateMeRequest) async throws -> UserDTO {
+        try await request(method: "PATCH", path: "/auth/me", body: payload)
+    }
+
+    func deleteAccount() async throws -> DeleteAccountResponse {
+        try await request(method: "DELETE", path: "/auth/account")
+    }
+
+    func importTransactions(_ payload: ImportTransactionsRequest) async throws -> ImportTransactionsResponse {
+        try await request(method: "POST", path: "/transactions/import", body: payload)
+    }
+
+    func presignUpload(
+        contentType: String,
+        sizeBytes: Int,
+        filename: String?
+    ) async throws -> PresignUploadResponse {
+        try await request(
+            method: "POST",
+            path: "/uploads/presign",
+            body: PresignUploadRequest(
+                contentType: contentType,
+                sizeBytes: sizeBytes,
+                filename: filename
+            )
+        )
+    }
+
+    func exportTransactionsCSV(month: String? = nil) async throws -> String {
+        guard var components = URLComponents(string: baseURLString + "/transactions/export") else {
+            throw APIClientError.invalidURL
+        }
+        if let month {
+            components.queryItems = [URLQueryItem(name: "month", value: month)]
+        }
+        guard let url = components.url else {
+            throw APIClientError.invalidURL
+        }
+        guard let token = keychain.getAccessToken(), !token.isEmpty else {
+            throw APIClientError.unauthorized
+        }
+
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.timeoutInterval = 20
+        urlRequest.setValue("text/csv", forHTTPHeaderField: "Accept")
+        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await session.data(for: urlRequest)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIClientError.networkError("Respons HTTP tidak valid.")
+        }
+        if http.statusCode == 401 {
+            throw APIClientError.unauthorized
+        }
+        guard (200...299).contains(http.statusCode) else {
+            if let apiErr = try? JSONDecoder().decode(APIErrorResponse.self, from: data) {
+                throw APIClientError.serverError(
+                    statusCode: http.statusCode,
+                    code: apiErr.error,
+                    message: apiErr.message
+                )
+            }
+            throw APIClientError.serverError(
+                statusCode: http.statusCode,
+                code: "ExportError",
+                message: "Gagal mengekspor CSV (status \(http.statusCode))."
+            )
+        }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
     // MARK: - Core Request Engine
 
     private struct EmptyBody: Codable, Sendable {}
@@ -385,8 +640,18 @@ final class APIClient: Sendable {
                     throw APIClientError.networkError("Respons HTTP tidak valid.")
                 }
 
-                // Retry transient gateway / Neon cold-start errors (502, 503, 504)
+                // Retry transient gateway / Neon cold-start errors (502, 503, 504),
+                // but do not retry deterministic 503 StorageNotConfigured.
                 if [502, 503, 504].contains(httpResponse.statusCode), attempt < maxRetryAttempts {
+                    if httpResponse.statusCode == 503,
+                       let apiErr = try? JSONDecoder().decode(APIErrorResponse.self, from: data),
+                       apiErr.error == "StorageNotConfigured" {
+                        throw APIClientError.serverError(
+                            statusCode: httpResponse.statusCode,
+                            code: apiErr.error,
+                            message: apiErr.message
+                        )
+                    }
                     try await Task.sleep(for: .milliseconds(800 * attempt))
                     continue
                 }

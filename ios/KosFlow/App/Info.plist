@@ -27,6 +27,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>KosFlow memerlukan akses kamera untuk memotret struk belanja atau bukti transfer.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>KosFlow menggunakan Face ID / Touch ID untuk mengunci akses data keuangan Anda.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>KosFlow memerlukan akses galeri untuk membaca nominal pada bukti transfer.</string>
 	<key>UILaunchScreen</key>

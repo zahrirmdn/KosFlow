@@ -3,112 +3,90 @@ import SwiftUI
 struct TransactionsView: View {
     @State private var viewModel = TransactionsViewModel()
     @State private var showCreateSheet = false
+    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
+
+    private var groupedTransactions: [TransactionDateGroup] {
+        TransactionDateGroup.group(viewModel.transactions)
+    }
+
+    private func walletName(for walletId: String) -> String? {
+        viewModel.wallets.first(where: { $0.id == walletId })?.name
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
+        ScrollView {
+            VStack(alignment: .leading, spacing: KosFlowMetrics.sectionSpacing) {
                 if let errorMessage = viewModel.errorMessage {
-                    Section {
-                        ErrorBannerView(message: errorMessage)
+                    KosFlowErrorBanner(message: errorMessage) {
+                        Task { await viewModel.load() }
                     }
                 }
 
-                if viewModel.transactions.isEmpty && !viewModel.isLoading {
-                    ContentUnavailableView(
-                        "Belum Ada Transaksi",
-                        systemImage: "tray",
-                        description: Text("Catat pemasukan, pengeluaran, transfer, atau patungan kos.")
-                    )
+                if viewModel.isLoading && viewModel.transactions.isEmpty {
+                    KosFlowSkeletonCard(height: 160)
+                    KosFlowSkeletonCard(height: 160)
+                } else if viewModel.transactions.isEmpty {
+                    KosFlowEmptyStateCard(
+                        icon: "tray",
+                        title: "Belum Ada Transaksi",
+                        message: "Catat pemasukan, pengeluaran, transfer, atau patungan kos.",
+                        actionTitle: viewModel.wallets.isEmpty ? nil : "Catat Transaksi"
+                    ) {
+                        showCreateSheet = true
+                    }
                 } else {
-                    ForEach(viewModel.transactions) { tx in
-                        HStack(spacing: 12) {
-                            Image(systemName: iconFor(tx.type))
-                                .font(.title3)
-                                .foregroundStyle(colorFor(tx.type))
-                                .frame(width: 32)
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(groupedTransactions) { dateGroup in
+                            VStack(alignment: .leading, spacing: 8) {
+                                GroupedTransactionSectionHeader(title: dateGroup.title)
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(tx.note ?? tx.type.displayName)
-                                    .font(.subheadline.weight(.medium))
-                                HStack(spacing: 6) {
-                                    Text(tx.type.displayName)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    if tx.source == .shortcut {
-                                        Text("Shortcut")
-                                            .font(.caption2.weight(.semibold))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.teal.opacity(0.15))
-                                            .foregroundStyle(.teal)
-                                            .clipShape(Capsule())
+                                ForEach(Array(dateGroup.items.enumerated()), id: \.element.id) { index, tx in
+                                    KosFlowTransactionRow(
+                                        transaction: tx,
+                                        isBalanceHidden: isBalanceHidden,
+                                        walletName: walletName(for: tx.walletId)
+                                    )
+
+                                    if index < dateGroup.items.count - 1 {
+                                        Rectangle()
+                                            .fill(KosFlowColors.borderSubtle)
+                                            .frame(height: 1)
+                                            .padding(.leading, 52)
                                     }
                                 }
                             }
-
-                            Spacer()
-
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(formattedPrefix(tx.type) + IDRFormatter.format(tx.totalAmountIdr))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(colorFor(tx.type))
-                                if tx.type == .groupSplit {
-                                    Text("Porsi: \(IDRFormatter.format(tx.personalShareIdr))")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
                         }
-                        .padding(.vertical, 2)
                     }
+                    .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
                 }
             }
-            .navigationTitle("Transaksi")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showCreateSheet = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .disabled(viewModel.wallets.isEmpty)
+            .padding(.horizontal, KosFlowMetrics.screenPadding)
+            .padding(.top, 12)
+            .padding(.bottom, KosFlowMetrics.dockBottomClearance)
+        }
+        .background(KosFlowColors.bgCanvas.ignoresSafeArea())
+        .navigationTitle("Semua Transaksi")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showCreateSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                        .fontWeight(.semibold)
                 }
-            }
-            .refreshable {
-                await viewModel.load()
-            }
-            .task {
-                await viewModel.load()
-            }
-            .sheet(isPresented: $showCreateSheet) {
-                CreateTransactionSheet(viewModel: viewModel)
+                .disabled(viewModel.wallets.isEmpty)
             }
         }
-    }
-
-    private func iconFor(_ type: TransactionType) -> String {
-        switch type {
-        case .income: return "arrow.down.left.circle.fill"
-        case .expense: return "arrow.up.right.circle.fill"
-        case .transfer: return "arrow.left.arrow.right.circle.fill"
-        case .groupSplit: return "person.2.circle.fill"
+        .refreshable {
+            await viewModel.load()
         }
-    }
-
-    private func colorFor(_ type: TransactionType) -> Color {
-        switch type {
-        case .income: return .green
-        case .expense: return .pink
-        case .transfer: return .blue
-        case .groupSplit: return .orange
+        .task {
+            await viewModel.load()
         }
-    }
-
-    private func formattedPrefix(_ type: TransactionType) -> String {
-        switch type {
-        case .income: return "+"
-        case .expense, .groupSplit: return "-"
-        case .transfer: return ""
+        .sheet(isPresented: $showCreateSheet) {
+            CreateTransactionSheet(viewModel: viewModel)
         }
     }
 }
@@ -121,62 +99,214 @@ struct CreateTransactionSheet: View {
     @State private var selectedWalletId: String = ""
     @State private var selectedToWalletId: String = ""
     @State private var amountText: String = ""
+    @State private var selectedCategoryId: String? = nil
+    @State private var selectedCategoryName: String? = nil
     @State private var note: String = ""
+    @State private var occurredAt: Date = Date()
     @State private var isSaving = false
 
     private let personalTypes: [TransactionType] = [.expense, .income, .transfer]
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Picker("Tipe", selection: $selectedType) {
-                    ForEach(personalTypes, id: \.self) { type in
-                        Text(type.displayName).tag(type)
-                    }
-                }
-                .pickerStyle(.segmented)
+    private struct CategoryPreset: Identifiable {
+        let id: String
+        let categoryId: String?
+        let name: String
+        let icon: String
+    }
 
-                Picker("Dompet Sumber", selection: $selectedWalletId) {
-                    ForEach(viewModel.wallets) { wallet in
-                        Text("\(wallet.name) (\(IDRFormatter.format(wallet.balanceIdr)))")
-                            .tag(wallet.id)
-                    }
+    private var availableCategories: [CategoryPreset] {
+        switch selectedType {
+        case .expense, .groupSplit:
+            let serverExpense = viewModel.categories.filter { $0.type == "expense" }
+            if !serverExpense.isEmpty {
+                return serverExpense.map {
+                    CategoryPreset(id: $0.categoryId, categoryId: $0.categoryId, name: $0.categoryName, icon: $0.icon)
                 }
+            }
+            return [
+                CategoryPreset(id: "Makan & Minum", categoryId: nil, name: "Makan & Minum", icon: "fork.knife"),
+                CategoryPreset(id: "Transportasi", categoryId: nil, name: "Transportasi", icon: "car.fill"),
+                CategoryPreset(id: "Utilitas Kos", categoryId: nil, name: "Utilitas Kos", icon: "house.fill"),
+                CategoryPreset(id: "Belanja", categoryId: nil, name: "Belanja", icon: "bag.fill"),
+                CategoryPreset(id: "Hiburan", categoryId: nil, name: "Hiburan", icon: "gamecontroller.fill"),
+                CategoryPreset(id: "Lainnya", categoryId: nil, name: "Lainnya", icon: "ellipsis.circle.fill"),
+            ]
+        case .income:
+            let serverIncome = viewModel.categories.filter { $0.type == "income" }
+            if !serverIncome.isEmpty {
+                return serverIncome.map {
+                    CategoryPreset(id: $0.categoryId, categoryId: $0.categoryId, name: $0.categoryName, icon: $0.icon)
+                }
+            }
+            return [
+                CategoryPreset(id: "Gaji / Uang Saku", categoryId: nil, name: "Gaji / Uang Saku", icon: "banknote.fill"),
+                CategoryPreset(id: "Bonus / Lainnya", categoryId: nil, name: "Bonus / Lainnya", icon: "plus.circle.fill"),
+            ]
+        case .transfer:
+            return []
+        }
+    }
+
+    private var isFormValid: Bool {
+        let validAmount = (Int64(amountText) ?? 0) > 0
+        let validSource = !selectedWalletId.isEmpty
+        let validTransfer = selectedType != .transfer || (!selectedToWalletId.isEmpty && selectedToWalletId != selectedWalletId)
+        return validAmount && validSource && validTransfer
+    }
+
+    var body: some View {
+        KosFlowSheetScaffold(
+            title: "Catat Transaksi",
+            onClose: { dismiss() },
+            errorMessage: viewModel.errorMessage,
+            primaryTitle: "Simpan Transaksi",
+            primaryStyle: .dark,
+            isPrimaryLoading: isSaving,
+            isPrimaryDisabled: !isFormValid,
+            onPrimaryTap: { Task { await save() } }
+        ) {
+            KosFlowPillSwitcher(
+                options: personalTypes,
+                selection: $selectedType,
+                label: { $0.displayName }
+            )
+            .onChange(of: selectedType) { _, _ in
+                selectedCategoryId = nil
+                selectedCategoryName = nil
+            }
+
+            KosFlowHeroAmountCard(
+                label: "Nominal \(selectedType.displayName)",
+                amountText: $amountText
+            )
+
+            // Dompet card
+            VStack(alignment: .leading, spacing: 14) {
+                KosFlowWalletChipSelector(
+                    title: selectedType == .transfer ? "Dompet Sumber" : "Pilih Dompet",
+                    wallets: viewModel.wallets,
+                    selectedWalletId: $selectedWalletId
+                )
 
                 if selectedType == .transfer {
-                    Picker("Dompet Tujuan", selection: $selectedToWalletId) {
-                        ForEach(viewModel.wallets.filter { $0.id != selectedWalletId }) { wallet in
-                            Text(wallet.name).tag(wallet.id)
+                    KosFlowFieldDivider()
+
+                    KosFlowWalletChipSelector(
+                        title: "Dompet Tujuan",
+                        wallets: viewModel.wallets.filter { $0.id != selectedWalletId },
+                        selectedWalletId: $selectedToWalletId
+                    )
+                }
+            }
+            .kosFlowCard(radius: 20, padding: 16)
+
+            // Kategori card (expense & income)
+            if !availableCategories.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Kategori")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+
+                    LazyVGrid(
+                        columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+                        spacing: 10
+                    ) {
+                        ForEach(availableCategories) { category in
+                            let isSelected = selectedCategoryName == category.name
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                    if isSelected {
+                                        selectedCategoryId = nil
+                                        selectedCategoryName = nil
+                                    } else {
+                                        selectedCategoryId = category.categoryId
+                                        selectedCategoryName = category.name
+                                    }
+                                }
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        Circle()
+                                            .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
+                                            .frame(width: 38, height: 38)
+                                        Image(systemName: category.icon)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
+                                    }
+                                    Text(category.name)
+                                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                                        .foregroundStyle(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.textSecondary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(isSelected ? KosFlowColors.accentPrimary.opacity(0.08) : Color.clear)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .stroke(
+                                                    isSelected ? KosFlowColors.accentPrimary.opacity(0.35) : KosFlowColors.borderSubtle,
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
-
-                TextField("Nominal (Rp)", text: $amountText)
-                    .keyboardType(.numberPad)
-
-                TextField("Catatan (opsional)", text: $note)
+                .kosFlowCard(radius: 20, padding: 16)
             }
-            .navigationTitle("Catat Transaksi")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Batal") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Simpan") {
-                        Task { await save() }
-                    }
-                    .disabled(isSaving || Int64(amountText) == nil)
+
+            // Tanggal & Catatan card
+            VStack(alignment: .leading, spacing: 12) {
+                DatePicker(
+                    "Tanggal & Waktu",
+                    selection: $occurredAt,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(KosFlowColors.textPrimary)
+
+                KosFlowFieldDivider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Catatan")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+
+                    TextField(
+                        selectedCategoryName.map { "Mis. \($0) (opsional)" } ?? "Catatan transaksi (opsional)",
+                        text: $note
+                    )
+                    .font(.system(size: 14))
+                    .padding(12)
+                    .background(KosFlowColors.bgInset)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
                 }
             }
-            .onAppear {
-                if selectedWalletId.isEmpty {
-                    selectedWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
-                        ?? viewModel.wallets.first?.id
-                        ?? ""
-                }
-                if selectedToWalletId.isEmpty {
-                    selectedToWalletId = viewModel.wallets.first(where: { $0.id != selectedWalletId })?.id ?? ""
-                }
+            .kosFlowCard(radius: 20, padding: 16)
+        }
+        .onAppear {
+            if selectedWalletId.isEmpty {
+                selectedWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
+                    ?? viewModel.wallets.first?.id
+                    ?? ""
+            }
+            if selectedToWalletId.isEmpty || selectedToWalletId == selectedWalletId {
+                selectedToWalletId = viewModel.wallets.first(where: { $0.id != selectedWalletId })?.id ?? ""
+            }
+        }
+        .onChange(of: selectedWalletId) { _, newWalletId in
+            if selectedToWalletId == newWalletId {
+                selectedToWalletId = viewModel.wallets.first(where: { $0.id != newWalletId })?.id ?? ""
             }
         }
     }
@@ -185,15 +315,30 @@ struct CreateTransactionSheet: View {
         guard let amountIdr = Int64(amountText), amountIdr > 0, !selectedWalletId.isEmpty else {
             return
         }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalNote: String?
+        if !trimmedNote.isEmpty {
+            finalNote = trimmedNote
+        } else if let selectedCategoryName {
+            finalNote = selectedCategoryName
+        } else {
+            finalNote = nil
+        }
+
         isSaving = true
         let ok = await viewModel.createPersonalTransaction(
             type: selectedType,
             walletId: selectedWalletId,
             toWalletId: selectedType == .transfer ? selectedToWalletId : nil,
+            categoryId: selectedCategoryId,
             amountIdr: amountIdr,
-            note: note
+            note: finalNote,
+            occurredAt: occurredAt
         )
         isSaving = false
-        if ok { dismiss() }
+        if ok {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+        }
     }
 }

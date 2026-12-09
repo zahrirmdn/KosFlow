@@ -48,7 +48,28 @@ struct UserDTO: Codable, Sendable, Identifiable, Hashable {
     let name: String
     let email: String?
     let avatarUrl: String?
+    let paymentAccountInfo: String?
+    let paydayDay: Int?
     let createdAt: String
+}
+
+struct UpdateMeRequest: Codable, Sendable {
+    let displayName: String?
+    let paymentAccountInfo: String?
+    let paydayDay: Int?
+}
+
+struct UnsettledGroupItemDTO: Codable, Sendable, Identifiable {
+    let groupId: String
+    let groupName: String
+    let netBalanceIdr: Int64
+
+    var id: String { groupId }
+}
+
+struct DeleteAccountResponse: Codable, Sendable {
+    let deletedUserId: String
+    let message: String
 }
 
 struct AuthResponse: Codable, Sendable {
@@ -412,4 +433,429 @@ struct MatchCandidatesResponse: Codable, Sendable {
     let queriedAmountIdr: Int64
     let exactMatches: [MatchCandidateItemDTO]
     let nearMatches: [MatchCandidateItemDTO]
+}
+
+// MARK: - Budgets (5-Bucket Planning v1.2)
+
+enum CategoryBucket: String, Codable, CaseIterable, Sendable, Identifiable {
+    case income
+    case expense
+    case bill
+    case debt
+    case savings
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .income: return "Pemasukan"
+        case .expense: return "Pengeluaran"
+        case .bill: return "Tagihan"
+        case .debt: return "Utang / Cicilan"
+        case .savings: return "Tabungan"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .income: return "arrow.down.left.circle.fill"
+        case .expense: return "bag.fill"
+        case .bill: return "bolt.fill"
+        case .debt: return "creditcard.fill"
+        case .savings: return "tray.full.fill"
+        }
+    }
+}
+
+enum BudgetStatus: String, Codable, Sendable {
+    case onTrack = "on_track"
+    case overBudget = "over_budget"
+
+    var displayName: String {
+        switch self {
+        case .onTrack: return "Sesuai Rencana"
+        case .overBudget: return "Melebihi Batas"
+        }
+    }
+}
+
+struct BucketSummaryDTO: Codable, Sendable, Identifiable, Hashable {
+    var id: String { bucket.rawValue }
+    let bucket: CategoryBucket
+    let expectedIdr: Int64
+    let actualIdr: Int64
+    let remainingIdr: Int64
+    let status: BudgetStatus
+}
+
+struct CategoryBudgetBreakdownDTO: Codable, Sendable, Identifiable, Hashable {
+    var id: String { categoryId }
+    let categoryId: String
+    let categoryName: String
+    let bucket: CategoryBucket
+    let type: String
+    let icon: String
+    let colorHex: String
+    let expectedIdr: Int64
+    let actualIdr: Int64
+    let remainingIdr: Int64
+    let status: BudgetStatus
+}
+
+struct BudgetsSummaryResponse: Codable, Sendable {
+    let month: String
+    let rolloverBalanceIdr: Int64
+    let totalExpectedExpenseIdr: Int64
+    let totalActualExpenseIdr: Int64
+    let totalRemainingExpenseIdr: Int64
+    let status: BudgetStatus
+    let buckets: [BucketSummaryDTO]
+    let categories: [CategoryBudgetBreakdownDTO]
+}
+
+struct UpsertBudgetItemRequest: Codable, Sendable {
+    let categoryId: String
+    let expectedAmountIdr: Int64
+}
+
+struct PutBudgetsRequest: Codable, Sendable {
+    let month: String
+    let items: [UpsertBudgetItemRequest]
+}
+
+// MARK: - Recurring Bills & Debt Tracker (v1.2)
+
+enum RecurringBillType: String, Codable, CaseIterable, Sendable, Identifiable {
+    case bill
+    case debt
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .bill: return "Tagihan"
+        case .debt: return "Hutang / Cicilan"
+        }
+    }
+}
+
+enum RecurringBillMonthStatus: String, Codable, Sendable {
+    case paid
+    case unpaid
+    case overdue
+
+    var displayName: String {
+        switch self {
+        case .paid: return "Lunas"
+        case .unpaid: return "Belum Lunas"
+        case .overdue: return "Terlambat"
+        }
+    }
+}
+
+struct BillPaymentSummaryDTO: Codable, Sendable, Hashable {
+    let id: String
+    let monthKey: String
+    let transactionId: String
+    let paidAmountIdr: Int64
+    let paidAt: String
+}
+
+struct RecurringBillDTO: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let userId: String
+    let categoryId: String
+    let categoryName: String
+    let walletId: String?
+    let walletName: String?
+    let title: String
+    let billType: RecurringBillType
+    let amountIdr: Int64
+    let dueDay: Int
+    let isActive: Bool
+    let monthStatus: RecurringBillMonthStatus
+    let payment: BillPaymentSummaryDTO?
+    let createdAt: String
+    let updatedAt: String
+}
+
+struct BillsListResponse: Codable, Sendable {
+    let month: String
+    let bills: [RecurringBillDTO]
+}
+
+struct BillMutationResponse: Codable, Sendable {
+    let bill: RecurringBillDTO
+}
+
+struct DeleteBillResponse: Codable, Sendable {
+    let deleted: Bool
+    let id: String
+}
+
+struct CreateBillRequest: Codable, Sendable {
+    let title: String
+    let categoryId: String
+    let walletId: String?
+    let billType: RecurringBillType
+    let amountIdr: Int64
+    let dueDay: Int
+}
+
+struct UpdateBillRequest: Codable, Sendable {
+    let title: String?
+    let categoryId: String?
+    let walletId: String?
+    let billType: RecurringBillType?
+    let amountIdr: Int64?
+    let dueDay: Int?
+    let isActive: Bool?
+}
+
+struct PayBillRequest: Codable, Sendable {
+    let monthKey: String?
+    let walletId: String?
+    let amountIdr: Int64?
+    let note: String?
+}
+
+struct PayBillResponse: Codable, Sendable {
+    let payment: BillPaymentSummaryDTO
+    let transaction: TransactionDTO
+    let walletBalanceIdr: Int64
+}
+
+// MARK: - Monthly Top Spending Analytics (v1.2)
+
+struct TopSpendingCategoryDTO: Codable, Sendable, Identifiable, Hashable {
+    var id: String { categoryId ?? "uncategorized-\(categoryName)" }
+    let categoryId: String?
+    let categoryName: String
+    let bucket: CategoryBucket
+    let icon: String
+    let colorHex: String
+    let totalIdr: Int64
+    let percentageBps: Int
+}
+
+struct MonthlyAnalyticsResponse: Codable, Sendable {
+    let month: String
+    let totalSpendingIdr: Int64
+    let categories: [TopSpendingCategoryDTO]
+}
+
+// MARK: - Savings & Financial Goal Tracker (v1.3)
+
+enum GoalStatus: String, Codable, CaseIterable, Sendable, Identifiable {
+    case notStarted = "not_started"
+    case inProgress = "in_progress"
+    case completed
+    case paused
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .notStarted: return "Belum Dimulai"
+        case .inProgress: return "Berjalan"
+        case .completed: return "Tercapai"
+        case .paused: return "Dijeda"
+        }
+    }
+}
+
+struct GoalStepDTO: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let goalId: String
+    let title: String
+    let isCompleted: Bool
+    let sortOrder: Int
+    let createdAt: String
+}
+
+struct GoalContributionDTO: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let goalId: String
+    let userId: String
+    let transactionId: String?
+    let walletId: String?
+    let walletName: String?
+    let amountIdr: Int64
+    let note: String?
+    let contributedAt: String
+}
+
+struct FinancialGoalDTO: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let userId: String
+    let areaOfLife: String
+    let title: String
+    let targetAmountIdr: Int64
+    let currentAmountIdr: Int64
+    let reward: String?
+    let status: GoalStatus
+    let deadlineDate: String?
+    let walletId: String?
+    let walletName: String?
+    let progressBps: Int
+    let steps: [GoalStepDTO]
+    let contributions: [GoalContributionDTO]
+    let createdAt: String
+    let updatedAt: String
+}
+
+struct GoalsTrackerSummaryDTO: Codable, Sendable, Hashable {
+    let monthlySavingTargetIdr: Int64
+    let monthlySavingActualIdr: Int64
+    let totalAccumulatedIdr: Int64
+    let activeGoalsCount: Int
+    let completedGoalsCount: Int
+}
+
+struct GoalsListResponse: Codable, Sendable {
+    let month: String
+    let summary: GoalsTrackerSummaryDTO
+    let goals: [FinancialGoalDTO]
+}
+
+struct GoalMutationResponse: Codable, Sendable {
+    let goal: FinancialGoalDTO
+}
+
+struct GoalStepMutationResponse: Codable, Sendable {
+    let step: GoalStepDTO
+}
+
+struct DeleteGoalResourceResponse: Codable, Sendable {
+    let deleted: Bool
+    let id: String
+}
+
+struct CreateGoalStepItemRequest: Codable, Sendable {
+    let title: String
+    let sortOrder: Int?
+}
+
+struct CreateGoalRequest: Codable, Sendable {
+    let areaOfLife: String
+    let title: String
+    let targetAmountIdr: Int64
+    let reward: String?
+    let status: GoalStatus?
+    let deadlineDate: String?
+    let walletId: String?
+    let steps: [CreateGoalStepItemRequest]?
+}
+
+struct UpdateGoalRequest: Codable, Sendable {
+    let areaOfLife: String?
+    let title: String?
+    let targetAmountIdr: Int64?
+    let reward: String?
+    let status: GoalStatus?
+    let deadlineDate: String?
+    let walletId: String?
+}
+
+struct CreateGoalStepRequest: Codable, Sendable {
+    let title: String
+    let sortOrder: Int?
+}
+
+struct UpdateGoalStepRequest: Codable, Sendable {
+    let title: String?
+    let isCompleted: Bool?
+    let sortOrder: Int?
+}
+
+struct ContributeGoalRequest: Codable, Sendable {
+    let amountIdr: Int64
+    let walletId: String?
+    let note: String?
+    let idempotencyKey: String?
+}
+
+struct ContributeGoalResponse: Codable, Sendable {
+    let goal: FinancialGoalDTO
+    let contribution: GoalContributionDTO
+    let transaction: TransactionDTO?
+    let walletBalanceIdr: Int64?
+    let idempotentReplay: Bool
+}
+
+// MARK: - Fase 3 (v2.0): CSV Import & Cloudflare R2 Uploads
+
+struct ImportTransactionRowRequest: Codable, Sendable, Identifiable {
+    var id: String { "\(occurredAt)-\(type)-\(amountIdr)-\(note ?? "")-\(rowIndex ?? 0)" }
+    let rowIndex: Int?
+    let occurredAt: String
+    let type: String
+    let amountIdr: Int64
+    let walletId: String?
+    let walletName: String?
+    let categoryId: String?
+    let categoryName: String?
+    let note: String?
+
+    enum CodingKeys: String, CodingKey {
+        case occurredAt, type, amountIdr, walletId, walletName, categoryId, categoryName, note
+    }
+
+    init(
+        rowIndex: Int? = nil,
+        occurredAt: String,
+        type: String,
+        amountIdr: Int64,
+        walletId: String? = nil,
+        walletName: String? = nil,
+        categoryId: String? = nil,
+        categoryName: String? = nil,
+        note: String? = nil
+    ) {
+        self.rowIndex = rowIndex
+        self.occurredAt = occurredAt
+        self.type = type
+        self.amountIdr = amountIdr
+        self.walletId = walletId
+        self.walletName = walletName
+        self.categoryId = categoryId
+        self.categoryName = categoryName
+        self.note = note
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.rowIndex = nil
+        self.occurredAt = try c.decode(String.self, forKey: .occurredAt)
+        self.type = try c.decode(String.self, forKey: .type)
+        self.amountIdr = try c.decode(Int64.self, forKey: .amountIdr)
+        self.walletId = try c.decodeIfPresent(String.self, forKey: .walletId)
+        self.walletName = try c.decodeIfPresent(String.self, forKey: .walletName)
+        self.categoryId = try c.decodeIfPresent(String.self, forKey: .categoryId)
+        self.categoryName = try c.decodeIfPresent(String.self, forKey: .categoryName)
+        self.note = try c.decodeIfPresent(String.self, forKey: .note)
+    }
+}
+
+struct ImportTransactionsRequest: Codable, Sendable {
+    let defaultWalletId: String?
+    let rows: [ImportTransactionRowRequest]
+}
+
+struct ImportTransactionsResponse: Codable, Sendable {
+    let importedCount: Int
+    let transactions: [TransactionDTO]
+}
+
+struct PresignUploadRequest: Codable, Sendable {
+    let contentType: String
+    let sizeBytes: Int
+    let filename: String?
+}
+
+struct PresignUploadResponse: Codable, Sendable {
+    let uploadUrl: String
+    let objectKey: String
+    let publicUrl: String?
+    let expiresInSeconds: Int
 }

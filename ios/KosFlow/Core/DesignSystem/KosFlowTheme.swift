@@ -97,6 +97,7 @@ enum KosFlowMetrics {
 // ============================================================================
 
 struct KosFlowCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
     var radius: CGFloat = KosFlowMetrics.cardRadius
     var padding: CGFloat = 18
 
@@ -110,7 +111,12 @@ struct KosFlowCardModifier: ViewModifier {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
                     )
-                    .shadow(color: Color.black.opacity(0.04), radius: 12, x: 0, y: 4)
+                    .shadow(
+                        color: colorScheme == .light ? Color.black.opacity(0.04) : .clear,
+                        radius: 12,
+                        x: 0,
+                        y: 4
+                    )
             )
     }
 }
@@ -139,6 +145,13 @@ enum RupiahFormatter {
         let absVal = abs(amountIdr)
         let formatted = formatter.string(from: NSNumber(value: absVal)) ?? "\(absVal)"
         return amountIdr < 0 ? "-Rp\(formatted)" : "Rp\(formatted)"
+    }
+
+    static func signedString(from amountIdr: Int64, isPositive: Bool?, hidden: Bool = false) -> String {
+        if hidden { return "Rp ••••••" }
+        let base = string(from: abs(amountIdr), hidden: false)
+        guard let isPositive else { return base }
+        return isPositive ? "+\(base)" : "-\(base)"
     }
 }
 
@@ -271,6 +284,1193 @@ struct FloatingPillTabBar: View {
                     )
                 )
                 .shadow(color: Color.black.opacity(0.24), radius: 18, x: 0, y: 8)
+        )
+    }
+}
+
+// ============================================================================
+// 6. Date Formatting & Grouping Helpers
+// ============================================================================
+
+@MainActor
+enum KosFlowDateHelper {
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoStandard: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "id_ID")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "id_ID")
+        f.dateFormat = "d MMM yyyy"
+        return f
+    }()
+
+    static func parse(_ isoString: String) -> Date? {
+        isoFractional.date(from: isoString) ?? isoStandard.date(from: isoString)
+    }
+
+    static func sectionTitle(for date: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDateInToday(date) { return "Hari Ini" }
+        if calendar.isDateInYesterday(date) { return "Kemarin" }
+        return shortDateFormatter.string(from: date)
+    }
+
+    static func shortDate(from isoString: String) -> String {
+        guard let date = parse(isoString) else { return "-" }
+        return shortDateFormatter.string(from: date)
+    }
+
+    static func timeString(from isoString: String) -> String {
+        guard let date = parse(isoString) else { return "--:--" }
+        return timeFormatter.string(from: date)
+    }
+}
+
+// ============================================================================
+// 7. Top Bar Controls, Quick Action Tile & Banners
+// ============================================================================
+
+struct KosFlowAvatarBadge: View {
+    let name: String
+    var size: CGFloat = 40
+
+    private var initials: String {
+        let parts = name
+            .split(separator: " ")
+            .prefix(2)
+            .compactMap { $0.first }
+        let joined = String(parts).uppercased()
+        return joined.isEmpty ? "KF" : joined
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            Text(initials)
+                .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.white)
+        }
+        .frame(width: size, height: size)
+        .overlay(
+            Circle()
+                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+        )
+    }
+}
+
+struct KosFlowCircleIconButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let systemImage: String
+    let accessibilityLabel: String
+    var badgeCount: Int = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Circle()
+                    .fill(KosFlowColors.bgCard)
+                    .frame(width: 40, height: 40)
+                    .overlay(
+                        Circle()
+                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
+                    .shadow(
+                        color: colorScheme == .light ? Color.black.opacity(0.05) : .clear,
+                        radius: 8,
+                        x: 0,
+                        y: 3
+                    )
+                    .overlay(
+                        Image(systemName: systemImage)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.textPrimary)
+                    )
+
+                if badgeCount > 0 {
+                    Text(badgeCount > 99 ? "99+" : "\(badgeCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(KosFlowColors.semanticDanger)
+                        .clipShape(Capsule())
+                        .offset(x: 4, y: -4)
+                }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+struct KosFlowQuickActionButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    let systemImage: String
+    var isDisabled: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(isDisabled ? KosFlowColors.textTertiary : KosFlowColors.textPrimary)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isDisabled ? KosFlowColors.textTertiary : KosFlowColors.textSecondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 76)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(KosFlowColors.bgCard)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
+                    .shadow(
+                        color: colorScheme == .light ? Color.black.opacity(0.04) : .clear,
+                        radius: 10,
+                        x: 0,
+                        y: 3
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.6 : 1)
+    }
+}
+
+struct KosFlowErrorBanner: View {
+    let message: String
+    var retryAction: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(KosFlowColors.semanticDanger)
+
+            Text(message)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(KosFlowColors.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let retryAction {
+                Button("Coba Lagi") {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    retryAction()
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(KosFlowColors.accentPrimary)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: KosFlowMetrics.insetRadius, style: .continuous)
+                .fill(KosFlowColors.semanticDanger.opacity(0.10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: KosFlowMetrics.insetRadius, style: .continuous)
+                        .stroke(KosFlowColors.semanticDanger.opacity(0.24), lineWidth: 1)
+                )
+        )
+    }
+}
+
+struct KosFlowEmptyStateCard: View {
+    let icon: String
+    let title: String
+    let message: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(KosFlowColors.bgInset)
+                    .frame(width: 52, height: 52)
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+            }
+
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+
+            Text(message)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(KosFlowColors.textSecondary)
+                .multilineTextAlignment(.center)
+
+            if let actionTitle, let action {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    action()
+                } label: {
+                    Text(actionTitle)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 44)
+                        .background(KosFlowColors.accentPrimary)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 24)
+    }
+}
+
+struct KosFlowSkeletonCard: View {
+    var height: CGFloat = 120
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: KosFlowMetrics.cardRadius, style: .continuous)
+            .fill(KosFlowColors.bgCard)
+            .frame(height: height)
+            .overlay(
+                VStack(alignment: .leading, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(KosFlowColors.bgInset)
+                        .frame(width: 120, height: 14)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(KosFlowColors.bgInset)
+                        .frame(width: 200, height: 26)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(KosFlowColors.bgInset)
+                        .frame(maxWidth: .infinity, maxHeight: 16)
+                }
+                .padding(18)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: KosFlowMetrics.cardRadius, style: .continuous)
+                    .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+            )
+            .redacted(reason: .placeholder)
+    }
+}
+
+// ============================================================================
+// 8. Tactile Hero Wallet Card (Saku Dompet + Garis Jahitan)
+// ============================================================================
+
+struct WalletPocketShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let dipDepth: CGFloat = 24
+        let dipHalfWidth: CGFloat = min(rect.width * 0.24, 72)
+        let midX = rect.midX
+
+        path.move(to: CGPoint(x: 0, y: 0))
+        path.addLine(to: CGPoint(x: midX - dipHalfWidth, y: 0))
+        path.addCurve(
+            to: CGPoint(x: midX, y: dipDepth),
+            control1: CGPoint(x: midX - dipHalfWidth * 0.48, y: 0),
+            control2: CGPoint(x: midX - dipHalfWidth * 0.38, y: dipDepth)
+        )
+        path.addCurve(
+            to: CGPoint(x: midX + dipHalfWidth, y: 0),
+            control1: CGPoint(x: midX + dipHalfWidth * 0.38, y: dipDepth),
+            control2: CGPoint(x: midX + dipHalfWidth * 0.48, y: 0)
+        )
+        path.addLine(to: CGPoint(x: rect.width, y: 0))
+        path.addLine(to: CGPoint(x: rect.width, y: rect.height))
+        path.addLine(to: CGPoint(x: 0, y: rect.height))
+        path.closeSubpath()
+        return path
+    }
+}
+
+struct WalletPocketCard: View {
+    let wallet: WalletDTO
+    @Binding var isBalanceHidden: Bool
+    var onSetDefault: (() -> Void)? = nil
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            // Base matte obsidian card
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            // Top card header inside card behind pocket
+            VStack {
+                HStack(alignment: .center, spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.white.opacity(0.12))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: wallet.type.systemImage)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(wallet.name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
+                        Text(wallet.type.displayName)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(Color.white.opacity(0.62))
+                    }
+
+                    Spacer()
+
+                    if wallet.isDefault {
+                        Text("Default")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(KosFlowColors.accentPrimary)
+                            .clipShape(Capsule())
+                    } else if let onSetDefault {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onSetDefault()
+                        } label: {
+                            Text("Jadikan Default")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.88))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.white.opacity(0.14))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+
+                Spacer()
+            }
+
+            // Tactile leather-like wallet pocket silhouette with dashed stitching
+            WalletPocketShape()
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.08), Color.black.opacity(0.24)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    WalletPocketShape()
+                        .stroke(
+                            Color.white.opacity(0.14),
+                            style: StrokeStyle(lineWidth: 1, dash: [4, 4])
+                        )
+                        .padding(6)
+                )
+                .frame(height: 126)
+                .clipShape(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 0,
+                        bottomLeadingRadius: 26,
+                        bottomTrailingRadius: 26,
+                        topTrailingRadius: 0,
+                        style: .continuous
+                    )
+                )
+
+            // Bottom pocket content: label, hero balance, eye toggle
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Saldo Dompet")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.66))
+
+                HStack(alignment: .center, spacing: 10) {
+                    Text(RupiahFormatter.string(from: wallet.balanceIdr, hidden: isBalanceHidden))
+                        .font(.system(size: 26, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            isBalanceHidden.toggle()
+                        }
+                    } label: {
+                        Image(systemName: isBalanceHidden ? "eye.slash" : "eye")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.85))
+                            .frame(width: 30, height: 30)
+                            .background(Color.white.opacity(0.14))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isBalanceHidden ? "Tampilkan saldo" : "Sembunyikan saldo")
+
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+        }
+        .frame(height: 212)
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.14), radius: 16, x: 0, y: 8)
+    }
+}
+
+// ============================================================================
+// 9. Grouped Transaction Row (Gaya 1: Beranda & Dompet)
+// ============================================================================
+
+struct GroupedTransactionSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(KosFlowColors.textSecondary)
+            Rectangle()
+                .fill(KosFlowColors.borderSubtle)
+                .frame(height: 1)
+        }
+    }
+}
+
+struct KosFlowTransactionRow: View {
+    let transaction: TransactionDTO
+    let isBalanceHidden: Bool
+    var walletName: String? = nil
+
+    private var iconName: String {
+        switch transaction.type {
+        case .income: return "arrow.down.left"
+        case .expense: return "bag.fill"
+        case .transfer: return "arrow.left.arrow.right"
+        case .groupSplit: return "person.2.fill"
+        }
+    }
+
+    private var iconTint: Color {
+        switch transaction.type {
+        case .income: return KosFlowColors.semanticSuccess
+        case .expense: return KosFlowColors.textPrimary
+        case .transfer: return KosFlowColors.accentPrimary
+        case .groupSplit: return KosFlowColors.semanticWarning
+        }
+    }
+
+    private var iconBackground: Color {
+        switch transaction.type {
+        case .income: return KosFlowColors.semanticSuccess.opacity(0.12)
+        case .expense: return KosFlowColors.bgInset
+        case .transfer: return KosFlowColors.accentPrimary.opacity(0.12)
+        case .groupSplit: return KosFlowColors.semanticWarning.opacity(0.14)
+        }
+    }
+
+    private var formattedAmount: String {
+        switch transaction.type {
+        case .income:
+            return RupiahFormatter.signedString(
+                from: transaction.totalAmountIdr,
+                isPositive: true,
+                hidden: isBalanceHidden
+            )
+        case .expense, .groupSplit:
+            return RupiahFormatter.signedString(
+                from: transaction.totalAmountIdr,
+                isPositive: false,
+                hidden: isBalanceHidden
+            )
+        case .transfer:
+            return RupiahFormatter.string(from: transaction.totalAmountIdr, hidden: isBalanceHidden)
+        }
+    }
+
+    private var amountColor: Color {
+        switch transaction.type {
+        case .income: return KosFlowColors.semanticSuccess
+        case .transfer: return KosFlowColors.accentPrimary
+        case .expense, .groupSplit: return KosFlowColors.textPrimary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(iconBackground)
+                    .frame(width: 40, height: 40)
+                Image(systemName: iconName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(iconTint)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(transaction.note?.isEmpty == false ? transaction.note! : transaction.type.displayName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .lineLimit(1)
+
+                    if transaction.source == .shortcut {
+                        Text("Shortcut")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.accentPrimary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(KosFlowColors.accentPrimary.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                }
+
+                HStack(spacing: 4) {
+                    Text(KosFlowDateHelper.shortDate(from: transaction.occurredAt))
+                    if let walletName, !walletName.isEmpty {
+                        Text("• \(walletName)")
+                    } else if transaction.type == .groupSplit {
+                        Text("• Porsi \(RupiahFormatter.string(from: transaction.personalShareIdr, hidden: isBalanceHidden))")
+                            .monospacedDigit()
+                    }
+                }
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(KosFlowColors.textSecondary)
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(formattedAmount)
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(amountColor)
+                    .lineLimit(1)
+
+                Text(KosFlowDateHelper.timeString(from: transaction.occurredAt))
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(KosFlowColors.textTertiary)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+@MainActor
+struct TransactionDateGroup: Identifiable {
+    let id: String
+    let title: String
+    let items: [TransactionDTO]
+
+    static func group(_ transactions: [TransactionDTO]) -> [TransactionDateGroup] {
+        let calendar = Calendar.current
+        var buckets: [(key: String, title: String, items: [TransactionDTO])] = []
+        var indexByKey: [String: Int] = [:]
+
+        for tx in transactions {
+            let parsed = KosFlowDateHelper.parse(tx.occurredAt)
+            let key: String
+            let title: String
+            if let date = parsed {
+                let comps = calendar.dateComponents([.year, .month, .day], from: date)
+                key = "\(comps.year ?? 0)-\(comps.month ?? 0)-\(comps.day ?? 0)"
+                title = KosFlowDateHelper.sectionTitle(for: date, calendar: calendar)
+            } else {
+                key = "unknown"
+                title = "Lainnya"
+            }
+
+            if let existingIdx = indexByKey[key] {
+                buckets[existingIdx].items.append(tx)
+            } else {
+                indexByKey[key] = buckets.count
+                buckets.append((key: key, title: title, items: [tx]))
+            }
+        }
+
+        return buckets.map { TransactionDateGroup(id: $0.key, title: $0.title, items: $0.items) }
+    }
+}
+
+// ============================================================================
+// 10. Rich Status Card (Gaya 2: Riwayat Patungan & Pelunasan)
+// ============================================================================
+
+struct KosFlowRichStatusCard<FooterRight: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let icon: String
+    let iconTint: Color
+    let iconBackground: Color
+    let title: String
+    let subtitle: String
+    let amountText: String
+    let dateText: String
+    let footerLeftText: String
+    @ViewBuilder let footerRight: () -> FooterRight
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(iconBackground)
+                        .frame(width: 40, height: 40)
+                    Image(systemName: icon)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(iconTint)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .lineLimit(1)
+
+                    Text(subtitle)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 8)
+
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(amountText)
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .lineLimit(1)
+
+                    Text(dateText)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(KosFlowColors.bgCard)
+
+            Rectangle()
+                .fill(KosFlowColors.borderSubtle)
+                .frame(height: 1)
+
+            HStack(spacing: 8) {
+                Text(footerLeftText)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                footerRight()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(KosFlowColors.bgInset)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+        )
+        .shadow(
+            color: colorScheme == .light ? Color.black.opacity(0.04) : .clear,
+            radius: 10,
+            x: 0,
+            y: 4
+        )
+    }
+}
+
+// ============================================================================
+// 11. Tactile Modal Sheet Components (Soft Tactile Minimalism)
+// ============================================================================
+
+extension View {
+    func kosFlowSheetChrome() -> some View {
+        self
+            .presentationCornerRadius(28)
+            .presentationDragIndicator(.visible)
+    }
+}
+
+struct KosFlowFieldDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(KosFlowColors.borderSubtle)
+            .frame(height: 1)
+    }
+}
+
+struct KosFlowSheetHeader: View {
+    let title: String
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack {
+            KosFlowCircleIconButton(
+                systemImage: "xmark",
+                accessibilityLabel: "Tutup"
+            ) {
+                onClose()
+            }
+
+            Spacer()
+
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Color.clear
+                .frame(width: 44, height: 44)
+        }
+        .padding(.horizontal, KosFlowMetrics.screenPadding)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+}
+
+enum KosFlowPrimaryButtonStyle {
+    case dark
+    case accent
+    case danger
+}
+
+struct KosFlowPrimaryCapsuleButton: View {
+    let title: String
+    var isLoading: Bool = false
+    var isDisabled: Bool = false
+    var style: KosFlowPrimaryButtonStyle = .dark
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                if isLoading {
+                    ProgressView()
+                        .tint(Color.white)
+                }
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.white)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background {
+                switch style {
+                case .dark:
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                        )
+                case .accent:
+                    Capsule()
+                        .fill(KosFlowColors.accentPrimary)
+                case .danger:
+                    Capsule()
+                        .fill(KosFlowColors.semanticDanger)
+                }
+            }
+            .shadow(color: Color.black.opacity(isDisabled ? 0.04 : 0.14), radius: 12, x: 0, y: 5)
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled || isLoading)
+        .opacity(isDisabled ? 0.45 : 1.0)
+    }
+}
+
+struct KosFlowSheetScaffold<Content: View, FooterAccessory: View>: View {
+    let title: String
+    let onClose: () -> Void
+    var errorMessage: String? = nil
+    var primaryTitle: String? = nil
+    var primaryStyle: KosFlowPrimaryButtonStyle = .dark
+    var isPrimaryLoading: Bool = false
+    var isPrimaryDisabled: Bool = false
+    var onPrimaryTap: (() -> Void)? = nil
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footerAccessory: () -> FooterAccessory
+
+    var body: some View {
+        VStack(spacing: 0) {
+            KosFlowSheetHeader(title: title, onClose: onClose)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    content()
+                }
+                .padding(.horizontal, KosFlowMetrics.screenPadding)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(KosFlowColors.bgCanvas.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom) {
+            if errorMessage != nil || primaryTitle != nil {
+                VStack(spacing: 10) {
+                    footerAccessory()
+
+                    if let errorMessage {
+                        KosFlowErrorBanner(message: errorMessage)
+                    }
+
+                    if let primaryTitle, let onPrimaryTap {
+                        KosFlowPrimaryCapsuleButton(
+                            title: primaryTitle,
+                            isLoading: isPrimaryLoading,
+                            isDisabled: isPrimaryDisabled,
+                            style: primaryStyle,
+                            action: onPrimaryTap
+                        )
+                    }
+                }
+                .padding(.horizontal, KosFlowMetrics.screenPadding)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            KosFlowColors.bgCanvas.opacity(0.0),
+                            KosFlowColors.bgCanvas.opacity(0.95),
+                            KosFlowColors.bgCanvas,
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+        }
+        .kosFlowSheetChrome()
+    }
+}
+
+extension KosFlowSheetScaffold where FooterAccessory == EmptyView {
+    init(
+        title: String,
+        onClose: @escaping () -> Void,
+        errorMessage: String? = nil,
+        primaryTitle: String? = nil,
+        primaryStyle: KosFlowPrimaryButtonStyle = .dark,
+        isPrimaryLoading: Bool = false,
+        isPrimaryDisabled: Bool = false,
+        onPrimaryTap: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.onClose = onClose
+        self.errorMessage = errorMessage
+        self.primaryTitle = primaryTitle
+        self.primaryStyle = primaryStyle
+        self.isPrimaryLoading = isPrimaryLoading
+        self.isPrimaryDisabled = isPrimaryDisabled
+        self.onPrimaryTap = onPrimaryTap
+        self.footerAccessory = { EmptyView() }
+        self.content = content
+    }
+}
+
+struct KosFlowHeroAmountCard: View {
+    let label: String
+    @Binding var amountText: String
+    var quickChips: [(label: String, delta: Int64)] = [
+        ("+10rb", 10_000),
+        ("+25rb", 25_000),
+        ("+50rb", 50_000),
+        ("+100rb", 100_000),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(label)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(KosFlowColors.textSecondary)
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Rp")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+
+                TextField("0", text: $amountText)
+                    .keyboardType(.numberPad)
+                    .font(.system(size: 32, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(KosFlowColors.textPrimary)
+                    .onChange(of: amountText) { _, newValue in
+                        let digitsOnly = newValue.filter(\.isNumber)
+                        if digitsOnly != newValue {
+                            amountText = digitsOnly
+                        }
+                    }
+
+                if !amountText.isEmpty {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        amountText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(KosFlowColors.textTertiary)
+                            .frame(minWidth: 32, minHeight: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hapus nominal")
+                }
+            }
+
+            HStack(spacing: 8) {
+                ForEach(quickChips, id: \.delta) { chip in
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        let current = Int64(amountText) ?? 0
+                        let updated = min(current + chip.delta, 999_999_999_999)
+                        amountText = String(updated)
+                    } label: {
+                        Text(chip.label)
+                            .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(KosFlowColors.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 34)
+                            .background(
+                                Capsule()
+                                    .fill(KosFlowColors.bgInset)
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .kosFlowCard(radius: 24, padding: 20)
+    }
+}
+
+struct KosFlowPillSwitcher<Option: Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let label: (Option) -> String
+    @Namespace private var pillNamespace
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options, id: \.self) { option in
+                let isSelected = selection == option
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        selection = option
+                    }
+                } label: {
+                    Text(label(option))
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? KosFlowColors.textPrimary : KosFlowColors.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(KosFlowColors.bgCard)
+                                    .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
+                                    .matchedGeometryEffect(id: "PILL_SWITCHER_ACTIVE", in: pillNamespace)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(
+            Capsule()
+                .fill(KosFlowColors.bgInset)
+                .overlay(
+                    Capsule()
+                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                )
+        )
+    }
+}
+
+struct KosFlowWalletChipSelector: View {
+    let title: String
+    let wallets: [WalletDTO]
+    @Binding var selectedWalletId: String
+    var includeNoneOption: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(KosFlowColors.textSecondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if let includeNoneOption {
+                        walletChip(
+                            id: "",
+                            name: includeNoneOption,
+                            icon: "slash.circle",
+                            balanceText: nil
+                        )
+                    }
+
+                    ForEach(wallets) { wallet in
+                        walletChip(
+                            id: wallet.id,
+                            name: wallet.name,
+                            icon: wallet.type.systemImage,
+                            balanceText: RupiahFormatter.string(from: wallet.balanceIdr)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func walletChip(id: String, name: String, icon: String, balanceText: String?) -> some View {
+        let isSelected = selectedWalletId == id
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                selectedWalletId = id
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
+                        .lineLimit(1)
+
+                    if let balanceText {
+                        Text(balanceText)
+                            .font(.system(size: 11, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(isSelected ? Color.white.opacity(0.8) : KosFlowColors.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(minHeight: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct KosFlowOfflineBanner: View {
+    var message: String = "Mode Offline: Menampilkan data terakhir"
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(KosFlowColors.semanticWarning.opacity(0.16))
+                    .frame(width: 28, height: 28)
+
+                Image(systemName: "wifi.slash")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.semanticWarning)
+            }
+
+            Text(message)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(KosFlowColors.textPrimary)
+                .lineLimit(2)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(KosFlowColors.semanticWarning.opacity(0.10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(KosFlowColors.semanticWarning.opacity(0.32), lineWidth: 1)
+                )
         )
     }
 }

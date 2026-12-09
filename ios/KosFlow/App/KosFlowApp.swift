@@ -1,15 +1,43 @@
+import SwiftData
 import SwiftUI
 
 @main
 struct KosFlowApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var session = SessionViewModel()
+    @StateObject private var biometricLock = BiometricLockManager()
 
     var body: some Scene {
         WindowGroup {
-            if session.isAuthenticated {
-                MainTabView(session: session)
-            } else {
-                AuthView(session: session)
+            ZStack {
+                Group {
+                    if session.isAuthenticated {
+                        MainTabView(session: session)
+                    } else {
+                        AuthView(session: session)
+                    }
+                }
+
+                if session.isAuthenticated && biometricLock.isLocked {
+                    BiometricLockView(lockManager: biometricLock)
+                        .transition(.opacity)
+                        .zIndex(99)
+                }
+            }
+            .tint(KosFlowColors.accentPrimary)
+            .modelContainer(OfflineCacheStore.shared.container)
+            .onAppear {
+                biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .background || newPhase == .inactive {
+                    biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated)
+                }
+            }
+            .onChange(of: session.isAuthenticated) { _, isAuth in
+                if !isAuth {
+                    biometricLock.isLocked = false
+                }
             }
         }
     }
@@ -17,29 +45,32 @@ struct KosFlowApp: App {
 
 struct MainTabView: View {
     let session: SessionViewModel
+    @State private var selectedTab: KosFlowTab = .home
 
     var body: some View {
-        TabView {
-            DashboardView(session: session)
-                .tabItem {
-                    Label("Beranda", systemImage: "house.fill")
-                }
+        ZStack(alignment: .bottom) {
+            KosFlowColors.bgCanvas
+                .ignoresSafeArea()
 
-            TransactionsView()
-                .tabItem {
-                    Label("Transaksi", systemImage: "arrow.left.arrow.right.circle.fill")
+            Group {
+                switch selectedTab {
+                case .home:
+                    DashboardView(session: session, selectedTab: $selectedTab)
+                case .wallets:
+                    WalletsView()
+                case .groups:
+                    GroupsView(session: session)
+                case .profile:
+                    ProfileView(session: session)
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            GroupsView(session: session)
-                .tabItem {
-                    Label("Grup Kos", systemImage: "person.3.fill")
-                }
-
-            ProfileView(session: session)
-                .tabItem {
-                    Label("Profil", systemImage: "person.crop.circle.fill")
-                }
+            FloatingPillTabBar(selectedTab: $selectedTab)
+                .padding(.horizontal, KosFlowMetrics.screenPadding)
+                .padding(.bottom, 12)
         }
-        .tint(.teal)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .tint(KosFlowColors.accentPrimary)
     }
 }

@@ -21,6 +21,9 @@ final class KeychainManager: @unchecked Sendable {
 
     private let lock = NSLock()
     private let accessGroup: String?
+    /// In-memory fallback used only when the Simulator binary has no entitlements at all
+    /// (e.g. built with CODE_SIGNING_ALLOWED=NO where SecItemAdd/CopyMatching returns -34018).
+    private var memoryFallback: [AccountKey: String] = [:]
 
     init(accessGroup: String? = AppConfig.resolvedKeychainAccessGroup) {
         self.accessGroup = accessGroup
@@ -99,10 +102,22 @@ final class KeychainManager: @unchecked Sendable {
 
         guard let data = value.data(using: .utf8) else { return }
 
-        let status = upsert(data: data, for: key, includeAccessGroup: true)
-        if status == errSecMissingEntitlement {
-            // Fallback for unsigned local simulator builds without keychain-access-groups entitlement.
-            _ = upsert(data: data, for: key, includeAccessGroup: false)
+        var status: OSStatus
+        if let accessGroup, !accessGroup.isEmpty {
+            status = upsert(data: data, for: key, includeAccessGroup: true)
+            if status == errSecMissingEntitlement {
+                // Fallback for builds without keychain-access-groups entitlement.
+                status = upsert(data: data, for: key, includeAccessGroup: false)
+            }
+        } else {
+            status = upsert(data: data, for: key, includeAccessGroup: false)
+        }
+
+        if status == errSecSuccess {
+            memoryFallback.removeValue(forKey: key)
+        } else if status == errSecMissingEntitlement {
+            // Fallback for completely unsigned Simulator builds (CODE_SIGNING_ALLOWED=NO).
+            memoryFallback[key] = value
         }
     }
 
@@ -132,10 +147,14 @@ final class KeychainManager: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        if let value = readItem(for: key, includeAccessGroup: true) {
+        if let accessGroup, !accessGroup.isEmpty,
+           let value = readItem(for: key, includeAccessGroup: true) {
             return value
         }
-        return readItem(for: key, includeAccessGroup: false)
+        if let value = readItem(for: key, includeAccessGroup: false) {
+            return value
+        }
+        return memoryFallback[key]
     }
 
     private func readItem(for key: AccountKey, includeAccessGroup: Bool) -> String? {
@@ -158,6 +177,7 @@ final class KeychainManager: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        memoryFallback.removeValue(forKey: key)
         SecItemDelete(baseQuery(for: key, includeAccessGroup: true) as CFDictionary)
         SecItemDelete(baseQuery(for: key, includeAccessGroup: false) as CFDictionary)
     }

@@ -1,100 +1,70 @@
 import SwiftUI
 
 struct KosFlowSplashView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var isSessionReady: Bool = true
     let onFinished: () -> Void
 
-    @State private var logoScale: CGFloat = 0.86
+    @State private var logoScale: CGFloat = 0.94
     @State private var logoOpacity: Double = 0
-    @State private var textOffsetY: CGFloat = 8
-    @State private var textOpacity: Double = 0
     @State private var isDismissing: Bool = false
-    @State private var showSlowSessionSpinner: Bool = false
     @State private var minDurationElapsed: Bool = false
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(hex: 0x1A1D24), Color(hex: 0x0E1014)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            KosFlowColors.bgCanvas
+                .ignoresSafeArea()
 
-            VStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(Color(hex: 0x0A84FF).opacity(0.18))
-                        .frame(width: 210, height: 210)
-                        .blur(radius: 48)
-
-                    Image("SplashLogo")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 104, height: 104)
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+            Image("SplashLogo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(
+                            colorScheme == .dark ? Color.white.opacity(0.10) : Color.clear,
+                            lineWidth: 1
                         )
-                        .shadow(color: Color.black.opacity(0.45), radius: 20, x: 0, y: 10)
-                }
+                )
+                .shadow(
+                    color: colorScheme == .light ? Color.black.opacity(0.10) : Color.clear,
+                    radius: colorScheme == .light ? 18 : 0,
+                    x: 0,
+                    y: colorScheme == .light ? 8 : 0
+                )
+                .offset(y: -12)
                 .scaleEffect(logoScale)
                 .opacity(logoOpacity)
 
-                VStack(spacing: 6) {
-                    Text("KosFlow")
-                        .font(.system(size: 28, weight: .bold))
-                        .tracking(-0.5)
-                        .foregroundStyle(Color.white)
-
-                    Text("Keuangan Pribadi & Patungan Kos")
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(Color.white.opacity(0.58))
-                }
-                .offset(y: textOffsetY)
-                .opacity(textOpacity)
+            VStack {
+                Spacer()
+                Text("KosFlow")
+                    .font(.system(size: 15, weight: .semibold))
+                    .tracking(0.3)
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .padding(.bottom, 36)
             }
-
-            if showSlowSessionSpinner {
-                VStack {
-                    Spacer()
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Color.white.opacity(0.55))
-                        .padding(.bottom, 44)
-                }
-                .transition(.opacity)
-            }
+            .opacity(logoOpacity)
         }
-        .scaleEffect(isDismissing && !reduceMotion ? 1.04 : 1.0)
         .opacity(isDismissing ? 0 : 1)
         .task {
             if reduceMotion {
                 logoScale = 1.0
                 logoOpacity = 1.0
-                textOffsetY = 0
-                textOpacity = 1.0
             } else {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+                withAnimation(.easeOut(duration: 0.28)) {
                     logoScale = 1.0
                     logoOpacity = 1.0
                 }
-                withAnimation(.easeOut(duration: 0.32).delay(0.14)) {
-                    textOffsetY = 0
-                    textOpacity = 1.0
-                }
             }
 
-            try? await Task.sleep(for: .milliseconds(950))
+            try? await Task.sleep(for: .milliseconds(650))
             minDurationElapsed = true
             if isSessionReady {
                 await dismissSplash()
-            } else {
-                withAnimation(.easeIn(duration: 0.2)) {
-                    showSlowSessionSpinner = true
-                }
             }
         }
         .onChange(of: isSessionReady) { _, ready in
@@ -106,11 +76,11 @@ struct KosFlowSplashView: View {
     @MainActor
     private func dismissSplash() async {
         guard !isDismissing else { return }
-        let exitDuration = reduceMotion ? 0.18 : 0.32
-        withAnimation(.easeOut(duration: exitDuration)) {
+        let duration = reduceMotion ? 0.16 : 0.24
+        withAnimation(.easeInOut(duration: duration)) {
             isDismissing = true
         }
-        try? await Task.sleep(for: .milliseconds(Int(exitDuration * 1000)))
+        try? await Task.sleep(for: .milliseconds(Int(duration * 1000)))
         onFinished()
     }
 }

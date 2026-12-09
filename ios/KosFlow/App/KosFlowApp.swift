@@ -6,6 +6,7 @@ struct KosFlowApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var session = SessionViewModel()
     @StateObject private var biometricLock = BiometricLockManager()
+    @State private var showSplash = true
 
     var body: some Scene {
         WindowGroup {
@@ -22,6 +23,14 @@ struct KosFlowApp: App {
                     BiometricLockView(lockManager: biometricLock)
                         .transition(.opacity)
                         .zIndex(99)
+                }
+
+                if showSplash {
+                    KosFlowSplashView(isSessionReady: true) {
+                        showSplash = false
+                    }
+                    .allowsHitTesting(showSplash)
+                    .zIndex(100)
                 }
             }
             .tint(KosFlowColors.accentPrimary)

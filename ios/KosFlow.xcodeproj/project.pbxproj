@@ -48,6 +48,7 @@
 		A50000000000000000000002 /* SplitTransactionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000000000000000000002 /* SplitTransactionDetailView.swift */; };
 		A50000000000000000000003 /* ActiveDebtsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000000000000000000003 /* ActiveDebtsSheet.swift */; };
 		A60000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B60000000000000000000001 /* Assets.xcassets */; };
+		A60000000000000000000002 /* KosFlowSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000000000000000000002 /* KosFlowSplashView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -95,6 +96,7 @@
 		B50000000000000000000002 /* SplitTransactionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SplitTransactionDetailView.swift"; sourceTree = "<group>"; };
 		B50000000000000000000003 /* ActiveDebtsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ActiveDebtsSheet.swift"; sourceTree = "<group>"; };
 		B60000000000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		B60000000000000000000002 /* KosFlowSplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowSplashView.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -143,6 +145,7 @@
 				3E8060F7F18FD4763F0B2714 /* AppConfig.swift */,
 				D4379ECE4FF76C8B7F3FE3E2 /* Info.plist */,
 				30A46F59040EBB213DB29541 /* KosFlowApp.swift */,
+				B60000000000000000000002 /* KosFlowSplashView.swift */,
 				E1604007E35185106861AB05 /* SessionViewModel.swift */,
 			);
 			path = "App";
@@ -422,6 +425,7 @@
 				A50000000000000000000001 /* ReceiptItemScanner.swift in Sources */,
 				A50000000000000000000002 /* SplitTransactionDetailView.swift in Sources */,
 				A50000000000000000000003 /* ActiveDebtsSheet.swift in Sources */,
+				A60000000000000000000002 /* KosFlowSplashView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

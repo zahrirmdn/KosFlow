@@ -77,7 +77,101 @@ Status kode standar:
 | `PATCH` | `/api/v1/settlements/:id/reject` | Bearer JWT (Creditor) | Tolak pelunasan (`pending -> rejected`) dengan `reason` (min. 3 karakter) tanpa mengubah saldo dompet/utang |
 | `GET` | `/api/v1/settlements/match-candidates` | Bearer JWT | Cocokkan `?amountIdr=&toleranceIdr=` hasil OCR dengan pelunasan `pending` milik user |
 
-## 3. Kontrak Khusus Apple Shortcuts
+### F. Budgets — 5-Bucket Planning (`backend/src/routes/budgets.routes.ts`)
+| Method | Endpoint | Auth | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/budgets` | Bearer JWT (Owner) | Ringkasan anggaran 5-bucket (`?month=YYYY-MM`): `rolloverBalanceIdr`, ringkasan per bucket, status `on_track`/`over_budget`, serta breakdown & daftar kategori |
+| `PUT` | `/api/v1/budgets` | Bearer JWT (Owner) | Simpan/perbarui target anggaran (`expectedAmountIdr`) per kategori untuk bulan `YYYY-MM` |
+
+### G. Recurring Bills & Debt Tracker (`backend/src/routes/bills.routes.ts`)
+| Method | Endpoint | Auth | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/bills` | Bearer JWT (Owner) | Daftar tagihan/cicilan aktif milik user beserta status bulan `?month=YYYY-MM` (`paid`, `unpaid`, `overdue`) |
+| `POST` | `/api/v1/bills` | Bearer JWT (Owner) | Tambah tagihan/cicilan rutin baru (`billType`: `bill` / `debt`, `dueDay`: 1–31) |
+| `PATCH` | `/api/v1/bills/:id` | Bearer JWT (Owner) | Perbarui detail tagihan/cicilan rutin (`title`, `amountIdr`, `dueDay`, `walletId`, `categoryId`, `isActive`) |
+| `DELETE` | `/api/v1/bills/:id` | Bearer JWT (Owner) | Nonaktifkan/hapus tagihan rutin (soft-deactivate jika sudah ada riwayat `bill_payments`) |
+| `POST` | `/api/v1/bills/:id/pay` | Bearer JWT (Owner) | Bayar tagihan untuk `monthKey` (`YYYY-MM`) secara ACID: potong dompet, buat transaksi, dan catat `bill_payments` |
+
+### H. Top Spending Analytics (`backend/src/routes/analytics.routes.ts`)
+| Method | Endpoint | Auth | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/analytics/monthly` | Bearer JWT (Owner) | Daftar *Top Spending Categories* bulan `?month=YYYY-MM` terurut dari `totalIdr` terbesar (berbasis `personalShareIdr`) beserta `percentageBps` (`0–10000`) |
+
+## 3. Kontrak Detail Endpoint v1.2
+
+### 3.1 `GET /api/v1/budgets?month=YYYY-MM` & `PUT /api/v1/budgets`
+- **Response `GET 200`:**
+```json
+{
+  "month": "2026-12",
+  "rolloverBalanceIdr": 1250000,
+  "totalExpectedExpenseIdr": 2500000,
+  "totalActualExpenseIdr": 1450000,
+  "totalRemainingExpenseIdr": 1050000,
+  "status": "on_track",
+  "buckets": [
+    {
+      "bucket": "expense",
+      "expectedIdr": 1200000,
+      "actualIdr": 650000,
+      "remainingIdr": 550000,
+      "status": "on_track"
+    }
+  ],
+  "categories": [
+    {
+      "categoryId": "...",
+      "categoryName": "Makan & Minum",
+      "bucket": "expense",
+      "type": "expense",
+      "icon": "fork.knife",
+      "colorHex": "#F97316",
+      "expectedIdr": 800000,
+      "actualIdr": 420000,
+      "remainingIdr": 380000,
+      "status": "on_track"
+    }
+  ]
+}
+```
+- **Request `PUT /api/v1/budgets`:**
+```json
+{
+  "month": "2026-12",
+  "items": [
+    { "categoryId": "<uuid>", "expectedAmountIdr": 800000 }
+  ]
+}
+```
+- **Response `PUT 200`:** Mengembalikan payload ringkasan `GET /api/v1/budgets` terbaru.
+
+### 3.2 `GET /api/v1/bills?month=YYYY-MM`, `POST /api/v1/bills`, `POST /api/v1/bills/:id/pay`
+- **Request `POST /api/v1/bills`:** `{ title, categoryId, walletId?, billType: "bill" | "debt", amountIdr, dueDay }`
+- **Request `POST /api/v1/bills/:id/pay`:** `{ monthKey?: "YYYY-MM", walletId?: "<uuid>", amountIdr?: 150000, note?: "..." }`
+- **Error `409 BillAlreadyPaid`:** Jika tagihan sudah tercatat lunas di `bill_payments` untuk `(recurringBillId, monthKey)`.
+
+### 3.3 `GET /api/v1/analytics/monthly?month=YYYY-MM`
+- **Response `200`:**
+```json
+{
+  "month": "2026-12",
+  "totalSpendingIdr": 1450000,
+  "categories": [
+    {
+      "categoryId": "<uuid or null>",
+      "categoryName": "Makan & Minum",
+      "bucket": "expense",
+      "icon": "fork.knife",
+      "colorHex": "#F97316",
+      "totalIdr": 650000,
+      "percentageBps": 4483
+    }
+  ]
+}
+```
+- Catatan: `percentageBps` menggunakan basis point integer (`4483` = `44,83%`) sehingga seluruh kalkulasi backend tetap bebas floating-point.
+
+## 4. Kontrak Khusus Apple Shortcuts
 
 ### 3.1 Pencatatan Cepat (`POST /api/v1/transactions`)
 Digunakan oleh `LogTransactionIntent` saat berjalan di background (`openAppWhenRun = false`):

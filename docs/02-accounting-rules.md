@@ -61,3 +61,42 @@ Semua operasi multi-baris wajib berjalan di dalam `db.transaction(async (tx) => 
 - **Soft-Delete & Soft-Leave**:
   - Dompet dan anggota grup tidak di-hard-delete jika masih memiliki riwayat (`isArchived = true` / `isActive = false, leftAt = now()`).
   - `softLeaveGroup()` **wajib menolak (`409 UnsettledGroupBalance`)** jika `netBalanceIdr !== 0`.
+
+## 6. Aturan 5-Bucket Budgeting, Rollover Saldo, & Tagihan Rutin (v1.2)
+
+### 6.1 Pemetaan 5 Bucket (`categories.bucket`)
+Seluruh kategori berada pada tepat satu dari 5 bucket berikut:
+1. **`income`**: Pemasukan (Gaji, Uang Saku, Kiriman, Bonus). Realisasi dihitung dari `SUM(transactions.total_amount_idr)` pada tipe `income`.
+2. **`expense`**: Pengeluaran harian (Makan & Minum, Transportasi, Belanja, Hiburan, Lainnya). Transaksi pengeluaran tanpa kategori (`categoryId = null`) juga masuk ke bucket `expense`.
+3. **`bill`**: Tagihan rutin kos & utilitas (Sewa Kamar, Listrik & Air, Internet & Wi-Fi).
+4. **`debt`**: Utang pribadi & cicilan rutin (Cicilan / PayLater, Angsuran Pinjaman).
+5. **`savings`**: Alokasi tabungan & dana darurat (Tabungan Kos, Dana Darurat).
+
+### 6.2 Realisasi Anggaran Berbasis `personalShareIdr`
+- Pada bucket pengeluaran (`expense`, `bill`, `debt`, `savings`), nilai realisasi (`actualIdr`) **wajib** menjumlahkan `transactions.personal_share_idr` dari transaksi bertipe `expense` dan `group_split` (bukan `total_amount_idr`), sehingga uang talangan anggota kos tidak menggelembungkan serapan anggaran pribadi.
+- Transaksi `transfer` antar dompet tidak dihitung sebagai realisasi anggaran.
+
+### 6.3 Formula Rollover Saldo Awal Bulan (`rolloverBalanceIdr`)
+Untuk periode `YYYY-MM` (zona waktu WIB `+07:00`, dimulai dari `start = YYYY-MM-01T00:00:00+07:00`):
+```text
+rolloverBalanceIdr = SUM(wallets.balance_idr aktif saat ini)
+                   - cashflowNetSejak(start)
+```
+Di mana `cashflowNetSejak(start)` menjumlahkan seluruh mutasi riil sejak `start` hingga saat ini:
+- `+totalAmountIdr` untuk setiap `transactions` tipe `income` (`occurredAt >= start`)
+- `-totalAmountIdr` untuk setiap `transactions` tipe `expense` atau `group_split` (`occurredAt >= start`)
+- `+amountIdr` untuk setiap `settlements` berstatus `confirmed` dengan `toWalletId` aktif milik user (`confirmedAt >= start`)
+- `-amountIdr` untuk setiap `settlements` berstatus `confirmed` dengan `fromWalletId` aktif milik user (`confirmedAt >= start`)
+- Seluruh operasi dilakukan dalam integer `BIGINT` (`Int64`).
+
+### 6.4 Status Anggaran (`on_track` vs `over_budget`)
+- Untuk setiap kategori & bucket pengeluaran (`expense`, `bill`, `debt`, `savings`):
+  - `remainingIdr = expectedIdr - actualIdr`
+  - Status `'over_budget'` jika `expectedIdr > 0 && actualIdr > expectedIdr`; selain itu `'on_track'`.
+- Untuk bucket `income`: status selalu `'on_track'` (kelebihan pemasukan tidak dianggap melampaui batas).
+- Status keseluruhan bulan mengikuti total 4 bucket pengeluaran (`totalExpectedExpenseIdr` vs `totalActualExpenseIdr`).
+
+### 6.5 Transaksi ACID Pembayaran Tagihan Rutin (`payRecurringBill`)
+- Berjalan dalam `db.transaction` dengan row lock `.for('update')` pada `recurring_bills` dan `wallets`.
+- Mencegah pembayaran ganda pada `month_key` yang sama via pengecekan awal + `uniqueIndex (recurring_bill_id, month_key)` pada tabel `bill_payments` (`409 BillAlreadyPaid`).
+- Memotong `wallets.balance_idr` sebesar `paidAmountIdr`, mencatat baris `transactions` (`type: 'expense'`, `categoryId: bill.categoryId`, `personalShareIdr: paidAmountIdr`), dan menyimpan `bill_payments` secara atomik.

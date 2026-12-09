@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -20,6 +21,16 @@ import {
 export const walletTypeEnum = pgEnum('wallet_type', ['cash', 'bank', 'ewallet']);
 
 export const categoryTypeEnum = pgEnum('category_type', ['income', 'expense']);
+
+export const categoryBucketEnum = pgEnum('category_bucket', [
+  'income',
+  'expense',
+  'bill',
+  'debt',
+  'savings',
+]);
+
+export const recurringBillTypeEnum = pgEnum('recurring_bill_type', ['bill', 'debt']);
 
 export const groupMemberRoleEnum = pgEnum('group_member_role', ['admin', 'member']);
 
@@ -93,6 +104,7 @@ export const categories = pgTable(
     userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     type: categoryTypeEnum('type').notNull(),
+    bucket: categoryBucketEnum('bucket').notNull().default('expense'),
     icon: text('icon').notNull().default('tag'),
     colorHex: varchar('color_hex', { length: 7 }).notNull().default('#6366F1'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -286,6 +298,90 @@ export const settlements = pgTable(
 );
 
 // ============================================================================
+// 9. category_budgets (5-Bucket Monthly Budget Targets)
+// ============================================================================
+
+export const categoryBudgets = pgTable(
+  'category_budgets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    monthKey: varchar('month_key', { length: 7 }).notNull(),
+    expectedAmountIdr: bigint('expected_amount_idr', { mode: 'number' }).notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('category_budgets_user_cat_month_uidx').on(t.userId, t.categoryId, t.monthKey),
+    index('category_budgets_user_month_idx').on(t.userId, t.monthKey),
+    check('category_budgets_expected_non_negative_chk', sql`${t.expectedAmountIdr} >= 0`),
+  ]
+);
+
+// ============================================================================
+// 10. recurring_bills (Bill & Debt Tracker)
+// ============================================================================
+
+export const recurringBills = pgTable(
+  'recurring_bills',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'restrict' }),
+    walletId: uuid('wallet_id').references(() => wallets.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    billType: recurringBillTypeEnum('bill_type').notNull().default('bill'),
+    amountIdr: bigint('amount_idr', { mode: 'number' }).notNull(),
+    dueDay: integer('due_day').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('recurring_bills_user_active_idx').on(t.userId, t.isActive),
+    check('recurring_bills_amount_positive_chk', sql`${t.amountIdr} > 0`),
+    check('recurring_bills_due_day_bounds_chk', sql`${t.dueDay} >= 1 AND ${t.dueDay} <= 31`),
+  ]
+);
+
+// ============================================================================
+// 11. bill_payments (Monthly Recurring Bill Settlement Lock)
+// ============================================================================
+
+export const billPayments = pgTable(
+  'bill_payments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    recurringBillId: uuid('recurring_bill_id')
+      .notNull()
+      .references(() => recurringBills.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    monthKey: varchar('month_key', { length: 7 }).notNull(),
+    transactionId: uuid('transaction_id')
+      .notNull()
+      .references(() => transactions.id, { onDelete: 'restrict' }),
+    paidAmountIdr: bigint('paid_amount_idr', { mode: 'number' }).notNull(),
+    paidAt: timestamp('paid_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('bill_payments_bill_month_uidx').on(t.recurringBillId, t.monthKey),
+    index('bill_payments_user_month_idx').on(t.userId, t.monthKey),
+    check('bill_payments_paid_positive_chk', sql`${t.paidAmountIdr} > 0`),
+  ]
+);
+
+// ============================================================================
 // Relations
 // ============================================================================
 
@@ -295,6 +391,9 @@ export const usersRelations = relations(users, ({ many }) => ({
   createdGroups: many(groups),
   groupMemberships: many(groupMembers),
   transactions: many(transactions),
+  categoryBudgets: many(categoryBudgets),
+  recurringBills: many(recurringBills),
+  billPayments: many(billPayments),
 }));
 
 export const walletsRelations = relations(wallets, ({ one, many }) => ({
@@ -312,6 +411,8 @@ export const categoriesRelations = relations(categories, ({ one, many }) => ({
     references: [users.id],
   }),
   transactions: many(transactions),
+  categoryBudgets: many(categoryBudgets),
+  recurringBills: many(recurringBills),
 }));
 
 export const groupsRelations = relations(groups, ({ one, many }) => ({
@@ -417,5 +518,47 @@ export const settlementsRelations = relations(settlements, ({ one }) => ({
   confirmedBy: one(users, {
     fields: [settlements.confirmedByUserId],
     references: [users.id],
+  }),
+}));
+
+export const categoryBudgetsRelations = relations(categoryBudgets, ({ one }) => ({
+  user: one(users, {
+    fields: [categoryBudgets.userId],
+    references: [users.id],
+  }),
+  category: one(categories, {
+    fields: [categoryBudgets.categoryId],
+    references: [categories.id],
+  }),
+}));
+
+export const recurringBillsRelations = relations(recurringBills, ({ one, many }) => ({
+  user: one(users, {
+    fields: [recurringBills.userId],
+    references: [users.id],
+  }),
+  category: one(categories, {
+    fields: [recurringBills.categoryId],
+    references: [categories.id],
+  }),
+  wallet: one(wallets, {
+    fields: [recurringBills.walletId],
+    references: [wallets.id],
+  }),
+  payments: many(billPayments),
+}));
+
+export const billPaymentsRelations = relations(billPayments, ({ one }) => ({
+  recurringBill: one(recurringBills, {
+    fields: [billPayments.recurringBillId],
+    references: [recurringBills.id],
+  }),
+  user: one(users, {
+    fields: [billPayments.userId],
+    references: [users.id],
+  }),
+  transaction: one(transactions, {
+    fields: [billPayments.transactionId],
+    references: [transactions.id],
   }),
 }));

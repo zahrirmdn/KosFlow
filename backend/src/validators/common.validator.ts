@@ -32,6 +32,14 @@ export const NonNegativeIdrSchema = z
 
 export const UuidSchema = z.string().uuid();
 
+export const MonthKeySchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Format bulan harus YYYY-MM (contoh: 2026-12)')
+  .openapi({
+    description: 'Periode bulan kalender (YYYY-MM)',
+    example: '2026-12',
+  });
+
 export const ErrorResponseSchema = z
   .object({
     error: z.string(),

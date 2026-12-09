@@ -7,10 +7,11 @@ Panduan wajib untuk seluruh pengembangan di `ios/KosFlow/`.
 - **Target minimum:** iOS `17.0+`, Swift `6.0` (strict concurrency), native SwiftUI tanpa framework cross-platform.
 - **Pola arsitektur:** **MVVM** dengan `@Observable` dan `@MainActor` untuk seluruh ViewModel (`SessionViewModel`, `AuthViewModel`, `DashboardViewModel`, `TransactionsViewModel`, `WalletsViewModel`, `GroupsViewModel`, `GroupDetailViewModel`).
 - **Apple HIG & Aksesibilitas:**
-  - Navigasi utama `TabView` 4 tab: **Beranda**, **Transaksi**, **Grup Kos**, **Profil**.
-  - Wajib mendukung **Light Mode & Dark Mode otomatis** menggunakan warna semantik sistem (`Color(.systemGroupedBackground)`, `Color(.secondarySystemGroupedBackground)`, `.primary`, `.secondary`).
+  - Navigasi utama menggunakan `FloatingPillTabBar` dengan **4 tab tetap**: **Beranda**, **Dompet**, **Grup Kos**, **Profil** (jangan menambah tab ke-5).
+  - Wajib mendukung **Light Mode & Dark Mode otomatis** melalui token `KosFlowColors` di `ios/KosFlow/Core/DesignSystem/KosFlowTheme.swift`.
+  - Seluruh layar dan modal sheet mengikuti *Soft Tactile Minimalism* (`DESIGN.md`) menggunakan `KosFlowSheetScaffold` (tanpa `Form {}` standar iOS).
   - Mendukung Dynamic Type dan pesan error berbahasa Indonesia yang jelas.
-  - Format tampilan mata uang menggunakan `IDRFormatter.format(_ amountIdr: Int64)` dengan locale `id_ID` tanpa desimal.
+  - Format tampilan mata uang menggunakan `RupiahFormatter.string(from:hidden:)` dengan `.monospacedDigit()` tanpa desimal.
 - **Kepatuhan App Store:**
   - Wajib menyediakan `SignInWithAppleButton` (`AuthenticationServices`) dan jalur penghapusan akun mandiri (sesuai SRS `REQ-AUTH-02` & `REQ-AUTH-05`).
   - Foto struk/bukti transfer yang diunggah ke cloud (jika fitur R2 aktif) wajib dikompresi di perangkat hingga `<= 500 KB`.
@@ -62,3 +63,13 @@ Implementasi acuan: `ios/KosFlow/Intents/` & `ios/KosFlow/Core/OCR/TransferOCRPa
 ### D. `KosFlowShortcuts` (`AppShortcutsProvider`)
 - Wajib mendaftarkan kedua intent di atas dengan frasa Siri/Shortcuts yang menyertakan `\(.applicationName)`.
 - Di Swift 6, properti statis `title`, `description`, `openAppWhenRun`, dan `shortcutTileColor` wajib `static let` agar aman terhadap strict concurrency.
+
+## 5. Perencanaan Anggaran 5-Bucket, Analitik & Pengingat Tagihan H-1 (v1.2)
+
+- **Akses dari Beranda (tanpa tab ke-5):**
+  - Kartu **Beban Pribadi Bulan Ini** di `DashboardView` menampilkan ringkasan anggaran bulanan + badge status (`Sesuai Rencana` / `Melebihi Batas`) dan dapat diketuk untuk membuka `BudgetAnalyticsView`.
+  - Strip **Tagihan Terdekat** di `DashboardView` menampilkan maksimal 3 tagihan aktif yang belum lunas bulan ini dengan tombol 1-tap `Bayar` (`PayBillSheet`) dan tautan `Kelola Semua` menuju `BillsTrackerView`.
+- **Notifikasi Lokal H-1 (`BillNotificationManager.swift`):**
+  - Menggunakan `UNUserNotificationCenter` (`UserNotifications` framework).
+  - Menjadwalkan pengingat lokal pada **H-1** (`dueDay - 1` atau tanggal terakhir bulan sebelumnya jika `dueDay == 1`, diselesaikan secara deterministik terhadap kalender lokal) pukul **09:00** waktu lokal untuk setiap `recurring_bills` aktif yang statusnya belum `paid` pada bulan berjalan (`kosflow-bill-<billId>-<monthKey>`).
+  - Begitu tagihan berstatus `paid` (atau dihapus/dinonaktifkan), pengingat untuk `(billId, monthKey)` tersebut otomatis dibatalkan (`removePendingNotificationRequests`).

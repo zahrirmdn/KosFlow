@@ -28,7 +28,10 @@ struct AuthView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                let washHeight = max(280, geometry.size.height * 0.38)
+                let topLogoOffset = max(56, geometry.size.height * 0.115)
+                let logoSize: CGFloat = 126
+                let logoToEyebrowSpacing: CGFloat = 46
+                let washBodyHeight = topLogoOffset + logoSize + logoToEyebrowSpacing
 
                 ZStack(alignment: .top) {
                     KosFlowColors.bgCanvas
@@ -38,58 +41,61 @@ struct AuthView: View {
                     LinearGradient(
                         stops: [
                             Gradient.Stop(color: topWashColors[0], location: 0.0),
-                            Gradient.Stop(color: topWashColors[1], location: 0.50),
+                            Gradient.Stop(color: topWashColors[1], location: 0.52),
                             Gradient.Stop(color: topWashColors[2], location: 1.0),
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: washHeight + geometry.safeAreaInsets.top)
+                    .frame(height: washBodyHeight + geometry.safeAreaInsets.top)
                     .ignoresSafeArea(edges: .top)
 
                     // Centered Logo inside Top Color Wash
                     VStack(spacing: 0) {
-                        ZStack {
-                            Image("SplashLogo")
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 104, height: 104)
-                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .stroke(Color.white.opacity(0.30), lineWidth: 1)
-                                )
-                                .shadow(
-                                    color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.16),
-                                    radius: 18,
-                                    x: 0,
-                                    y: 10
-                                )
-                        }
-                        .frame(height: washHeight)
+                        Image("SplashLogo")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: logoSize, height: logoSize)
+                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                    .stroke(Color.white.opacity(0.30), lineWidth: 1)
+                            )
+                            .shadow(
+                                color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.16),
+                                radius: 20,
+                                x: 0,
+                                y: 12
+                            )
+                            .padding(.top, topLogoOffset)
+                            .padding(.bottom, logoToEyebrowSpacing)
 
                         // 2. Centered Editorial Text Block
-                        VStack(spacing: 12) {
+                        VStack(spacing: 0) {
                             Text("KosFlow")
-                                .font(.system(size: 15, weight: .medium))
+                                .font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(KosFlowColors.textSecondary)
+                                .padding(.bottom, 18)
 
                             Text("Atur Keuangan &\nPatungan Tanpa Ribet")
                                 .font(.system(size: 28, weight: .bold))
+                                .lineSpacing(3)
                                 .foregroundStyle(KosFlowColors.textPrimary)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .padding(.bottom, 22)
 
                             Text("Catat saldo dompet, bagi tagihan kos, dan pantau anggaran bulanan dalam satu aplikasi.")
                                 .font(.system(size: 14, weight: .regular))
+                                .lineSpacing(3)
                                 .foregroundStyle(KosFlowColors.textSecondary)
                                 .multilineTextAlignment(.center)
-                                .frame(maxWidth: 300)
+                                .frame(maxWidth: 308)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.horizontal, 24)
 
-                        Spacer(minLength: 20)
+                        Spacer(minLength: 28)
 
                         if let errorMessage = viewModel.errorMessage, !showEmailAuthSheet {
                             KosFlowErrorBanner(message: errorMessage)
@@ -98,7 +104,7 @@ struct AuthView: View {
                         }
 
                         // 3. Bottom Action Stack
-                        VStack(spacing: 12) {
+                        VStack(spacing: 14) {
                             // Primary Filled: Email
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -179,10 +185,10 @@ struct AuthView: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(viewModel.isLoading)
-                            .padding(.top, 2)
+                            .padding(.top, 4)
                         }
                         .padding(.horizontal, 24)
-                        .padding(.bottom, 16)
+                        .padding(.bottom, 24)
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }

@@ -1,4 +1,4 @@
-import AppIntents
+import LocalAuthentication
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,13 +10,12 @@ struct ProfileView: View {
     @AppStorage("kosflow_payment_account_info") private var savedPaymentAccountInfo: String = ""
     @AppStorage(BiometricLockManager.enabledStorageKey) private var isBiometricLockEnabled = false
 
-    @State private var paymentAccountDraft: String = ""
-    @State private var paymentAccountSaved = false
-    @State private var isSavingPaymentAccount = false
-    @State private var serverURL: String = APIClient.shared.baseURLString
-    @State private var savedBanner = false
+    @State private var activeServerURL: String = APIClient.shared.baseURLString
+    @State private var showPaymentAccountSheet = false
     @State private var showBudgetLimitSheet = false
     @State private var showPaydaySheet = false
+    @State private var showShortcutsSheet = false
+    @State private var showBackendConfigSheet = false
     @State private var showSignOutAlert = false
     @State private var showDeleteAccountSheet = false
 
@@ -34,22 +33,38 @@ struct ProfileView: View {
     @StateObject private var biometricLock = BiometricLockManager()
     @State private var biometricErrorMessage: String?
 
+    private var paymentAccountDisplayText: String {
+        let trimmed = (session.paymentAccountInfo ?? savedPaymentAccountInfo)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Belum diatur" : trimmed
+    }
+
+    private var serverStatusText: String {
+        let current = APIClient.normalizeApiBaseURL(activeServerURL)
+        let prod = APIClient.normalizeApiBaseURL(AppConfig.apiBaseURL)
+        return current == prod ? "Produksi • Vercel" : "Server Kustom"
+    }
+
+    private var appVersionLabel: String {
+        "KosFlow v2.0"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: KosFlowMetrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: 16) {
                     Text("Profil")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(KosFlowColors.textPrimary)
 
-                    accountCard
-                    paymentAccountCard
-                    preferencesCard
-                    portabilityCard
-                    shortcutsCard
-                    backendConnectionCard
-                    signOutButton
-                    deleteAccountButton
+                    accountHeroCard
+                    financeSection
+                    privacySecuritySection
+                    integrationsDataSection
+                    advancedSection
+                    signOutCard
+                    deleteAccountTextButton
+                    versionFooter
                 }
                 .padding(.horizontal, KosFlowMetrics.screenPadding)
                 .padding(.top, 12)
@@ -57,27 +72,34 @@ struct ProfileView: View {
             }
             .background(KosFlowColors.bgCanvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear {
-                if paymentAccountDraft.isEmpty {
-                    paymentAccountDraft = session.paymentAccountInfo ?? savedPaymentAccountInfo
-                }
-            }
             .task {
+                activeServerURL = APIClient.shared.baseURLString
                 if let me = try? await APIClient.shared.fetchMe() {
                     session.applyUserProfile(me)
                     if let serverInfo = me.paymentAccountInfo, !serverInfo.isEmpty {
                         savedPaymentAccountInfo = serverInfo
-                        if paymentAccountDraft.isEmpty {
-                            paymentAccountDraft = serverInfo
-                        }
                     }
                 }
+            }
+            .sheet(isPresented: $showPaymentAccountSheet) {
+                PaymentAccountSheet(
+                    session: session,
+                    savedPaymentAccountInfo: $savedPaymentAccountInfo
+                )
             }
             .sheet(isPresented: $showBudgetLimitSheet) {
                 MonthlyBudgetLimitSheet(monthlyBudgetLimitIdr: $monthlyBudgetLimitIdr)
             }
             .sheet(isPresented: $showPaydaySheet) {
                 PaydayDayPickerSheet(session: session)
+            }
+            .sheet(isPresented: $showShortcutsSheet) {
+                ShortcutsGuideSheet()
+            }
+            .sheet(isPresented: $showBackendConfigSheet) {
+                BackendConfigSheet { updatedURL in
+                    activeServerURL = updatedURL
+                }
             }
             .sheet(isPresented: $showCSVShareSheet) {
                 if let url = exportedCSVFileURL {
@@ -115,11 +137,11 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: - Account Card
+    // MARK: - a. Kartu Akun (Hero)
 
-    private var accountCard: some View {
+    private var accountHeroCard: some View {
         HStack(spacing: 14) {
-            KosFlowAvatarBadge(name: session.userName, size: 54)
+            KosFlowAvatarBadge(name: session.userName, size: 48)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(session.userName)
@@ -135,298 +157,280 @@ struct ProfileView: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
+        .kosFlowCard(radius: 22, padding: 18)
     }
 
-    // MARK: - Rekening Tujuan Transfer
+    // MARK: - b. Keuangan & Tagihan
 
-    private var paymentAccountCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Rekening Tujuan Transfer")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                Text("Otomatis dilampirkan saat kirim ringkasan tagihan ke WhatsApp.")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-            }
+    private var financeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("Keuangan & Tagihan")
 
-            TextField("Mis. BCA 1234567890 a.n. Nama Anda", text: $paymentAccountDraft)
-                .font(.system(size: 14))
-                .padding(12)
-                .background(KosFlowColors.bgInset)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                )
-
-            Button {
-                let cleaned = paymentAccountDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                savedPaymentAccountInfo = cleaned
-                Task {
-                    isSavingPaymentAccount = true
-                    defer { isSavingPaymentAccount = false }
-                    if let updated = try? await APIClient.shared.updateMe(
-                        UpdateMeRequest(displayName: nil, paymentAccountInfo: cleaned, paydayDay: nil)
-                    ) {
-                        session.applyUserProfile(updated)
-                    }
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    paymentAccountSaved = true
-                    try? await Task.sleep(for: .seconds(2.5))
-                    paymentAccountSaved = false
+            VStack(spacing: 0) {
+                ProfileSettingRow(
+                    icon: "building.columns.fill",
+                    iconTint: KosFlowColors.accentPrimary,
+                    title: "Rekening Tujuan Transfer",
+                    subtitle: paymentAccountDisplayText
+                ) {
+                    showPaymentAccountSheet = true
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    if isSavingPaymentAccount {
-                        ProgressView()
-                            .tint(Color.white)
-                    }
-                    Text("Simpan Rekening Tujuan")
-                        .font(.system(size: 14, weight: .semibold))
-                }
-                .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(KosFlowColors.accentPrimary)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(isSavingPaymentAccount)
 
-            if paymentAccountSaved {
-                Label("Rekening tujuan berhasil disimpan.", systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(KosFlowColors.semanticSuccess)
+                ProfileInsetDivider()
+
+                ProfileSettingRow(
+                    icon: "chart.bar.fill",
+                    iconTint: KosFlowColors.accentPrimary,
+                    title: "Batas Beban Bulanan",
+                    trailingText: RupiahFormatter.string(
+                        from: Int64(monthlyBudgetLimitIdr),
+                        hidden: isBalanceHidden
+                    ),
+                    monospacedTrailingText: true
+                ) {
+                    showBudgetLimitSheet = true
+                }
+
+                ProfileInsetDivider()
+
+                ProfileSettingRow(
+                    icon: "calendar",
+                    iconTint: KosFlowColors.semanticSuccess,
+                    title: "Siklus Gajian",
+                    trailingText: "Tanggal \(session.paydayDay) tiap bulan",
+                    monospacedTrailingText: true
+                ) {
+                    showPaydaySheet = true
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            .kosFlowCard(radius: 22, padding: 0)
         }
-        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
     }
 
-    // MARK: - Preferensi Tampilan
+    // MARK: - c. Privasi & Keamanan
 
-    private var preferencesCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Preferensi Tampilan")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(KosFlowColors.textPrimary)
+    private var privacySecuritySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("Privasi & Keamanan")
 
-            Toggle(isOn: $isBalanceHidden) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Sembunyikan Saldo")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textPrimary)
-                    Text("Samarkan nominal Rupiah di Beranda, Dompet, dan Grup")
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-                }
-            }
-            .tint(KosFlowColors.accentPrimary)
-            .onChange(of: isBalanceHidden) { _, _ in
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            }
-
-            Rectangle()
-                .fill(KosFlowColors.borderSubtle)
-                .frame(height: 1)
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showBudgetLimitSheet = true
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Batas Beban Pribadi Bulanan")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(KosFlowColors.textPrimary)
-                        Text(RupiahFormatter.string(from: Int64(monthlyBudgetLimitIdr)))
-                            .font(.system(size: 13, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(KosFlowColors.accentPrimary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.textTertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Rectangle()
-                .fill(KosFlowColors.borderSubtle)
-                .frame(height: 1)
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showPaydaySheet = true
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Tanggal Awal Siklus (Gajian)")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(KosFlowColors.textPrimary)
-                        Text("Setiap tanggal \(session.paydayDay) per bulan")
-                            .font(.system(size: 13, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(KosFlowColors.accentPrimary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.textTertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Rectangle()
-                .fill(KosFlowColors.borderSubtle)
-                .frame(height: 1)
-
-            Toggle(
-                isOn: Binding(
-                    get: { isBiometricLockEnabled },
-                    set: { wantEnable in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        biometricErrorMessage = nil
-                        if wantEnable {
-                            Task {
-                                let ok = await biometricLock.verifyBeforeEnabling()
-                                isBiometricLockEnabled = ok
-                                if !ok {
-                                    biometricErrorMessage = biometricLock.lastAuthError
-                                }
+            VStack(spacing: 0) {
+                ProfileSettingRow(
+                    icon: "eye.slash.fill",
+                    iconTint: KosFlowColors.textPrimary,
+                    title: "Sembunyikan Saldo",
+                    showChevron: false,
+                    trailing: {
+                        Toggle("", isOn: $isBalanceHidden)
+                            .labelsHidden()
+                            .tint(KosFlowColors.accentPrimary)
+                            .onChange(of: isBalanceHidden) { _, _ in
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             }
-                        } else {
-                            isBiometricLockEnabled = false
-                        }
                     }
                 )
-            ) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Kunci dengan \(biometricLock.availableBiometryLabel)")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textPrimary)
-                    Text("Minta verifikasi saat kembali membuka KosFlow")
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-                }
+
+                ProfileInsetDivider()
+
+                ProfileSettingRow(
+                    icon: biometricRowIcon,
+                    iconTint: KosFlowColors.accentPrimary,
+                    title: biometricRowTitle,
+                    showChevron: false,
+                    trailing: {
+                        Toggle(
+                            "",
+                            isOn: Binding(
+                                get: { isBiometricLockEnabled },
+                                set: { wantEnable in
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    biometricErrorMessage = nil
+                                    if wantEnable {
+                                        Task {
+                                            let ok = await biometricLock.verifyBeforeEnabling()
+                                            isBiometricLockEnabled = ok
+                                            if !ok {
+                                                biometricErrorMessage = biometricLock.lastAuthError
+                                            }
+                                        }
+                                    } else {
+                                        isBiometricLockEnabled = false
+                                    }
+                                }
+                            )
+                        )
+                        .labelsHidden()
+                        .tint(KosFlowColors.accentPrimary)
+                    }
+                )
             }
-            .tint(KosFlowColors.accentPrimary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            .kosFlowCard(radius: 22, padding: 0)
 
             if let biometricErrorMessage {
                 Text(biometricErrorMessage)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(KosFlowColors.semanticDanger)
+                    .padding(.horizontal, 4)
             }
         }
-        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
     }
 
-    // MARK: - Data & Portabilitas (CSV)
+    private var biometricRowIcon: String {
+        let context = LAContext()
+        var error: NSError?
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+        return context.biometryType == .touchID ? "touchid" : "faceid"
+    }
 
-    private var portabilityCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Data & Portabilitas")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                Text("Cadangkan atau pindahkan riwayat transaksi dalam format CSV.")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-            }
+    private var biometricRowTitle: String {
+        let context = LAContext()
+        var error: NSError?
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+        return context.biometryType == .touchID ? "Kunci dengan Touch ID" : "Kunci dengan Face ID"
+    }
 
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                Task { await exportCSV() }
-            } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(KosFlowColors.accentPrimary.opacity(0.12))
-                            .frame(width: 38, height: 38)
+    // MARK: - d. Integrasi & Data
+
+    private var integrationsDataSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("Integrasi & Data")
+
+            VStack(spacing: 0) {
+                ProfileSettingRow(
+                    icon: "sparkles",
+                    iconTint: KosFlowColors.semanticWarning,
+                    title: "Apple Shortcuts & Siri",
+                    subtitle: "Catat transaksi & OCR bukti transfer"
+                ) {
+                    showShortcutsSheet = true
+                }
+
+                ProfileInsetDivider()
+
+                ProfileSettingRow(
+                    icon: "square.and.arrow.up",
+                    iconTint: KosFlowColors.accentPrimary,
+                    title: "Ekspor Transaksi (CSV)",
+                    showChevron: !isExportingCSV,
+                    trailing: {
                         if isExportingCSV {
                             ProgressView()
-                        } else {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(KosFlowColors.accentPrimary)
                         }
+                    },
+                    action: {
+                        guard !isExportingCSV else { return }
+                        Task { await exportCSV() }
                     }
+                )
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Ekspor Transaksi (CSV)")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.textPrimary)
-                        Text("Unduh periode aktif sesuai siklus gajian")
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(KosFlowColors.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.textTertiary)
+                ProfileInsetDivider()
+
+                ProfileSettingRow(
+                    icon: "square.and.arrow.down",
+                    iconTint: KosFlowColors.semanticSuccess,
+                    title: "Impor Transaksi (CSV)"
+                ) {
+                    portabilityError = nil
+                    portabilityFeedback = nil
+                    showCSVFileImporter = true
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .disabled(isExportingCSV)
-
-            Rectangle()
-                .fill(KosFlowColors.borderSubtle)
-                .frame(height: 1)
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                portabilityError = nil
-                portabilityFeedback = nil
-                showCSVFileImporter = true
-            } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(KosFlowColors.semanticSuccess.opacity(0.12))
-                            .frame(width: 38, height: 38)
-                        Image(systemName: "square.and.arrow.down")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.semanticSuccess)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Impor Transaksi (CSV)")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.textPrimary)
-                        Text("Pilih file .csv dan pratinjau sebelum disimpan")
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(KosFlowColors.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.textTertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            .kosFlowCard(radius: 22, padding: 0)
 
             if let portabilityFeedback {
                 Label(portabilityFeedback, systemImage: "checkmark.circle.fill")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(KosFlowColors.semanticSuccess)
+                    .padding(.horizontal, 4)
             }
 
             if let portabilityError {
                 Label(portabilityError, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(KosFlowColors.semanticDanger)
+                    .padding(.horizontal, 4)
             }
         }
-        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
     }
+
+    // MARK: - e. Lanjutan
+
+    private var advancedSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("Lanjutan")
+
+            ProfileSettingRow(
+                icon: "server.rack",
+                iconTint: KosFlowColors.textSecondary,
+                title: "Koneksi Server",
+                trailingText: serverStatusText
+            ) {
+                showBackendConfigSheet = true
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            .kosFlowCard(radius: 22, padding: 0)
+        }
+    }
+
+    // MARK: - f. Aksi Akun & Footer
+
+    private var signOutCard: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showSignOutAlert = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+                    .font(.system(size: 15, weight: .semibold))
+                Text("Keluar")
+                    .font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(KosFlowColors.semanticDanger)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+        .kosFlowCard(radius: 18, padding: 16)
+    }
+
+    private var deleteAccountTextButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showDeleteAccountSheet = true
+        } label: {
+            Text("Hapus Akun Permanen")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(KosFlowColors.semanticDanger.opacity(0.75))
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var versionFooter: some View {
+        Text(appVersionLabel)
+            .font(.system(size: 12, weight: .regular))
+            .foregroundStyle(KosFlowColors.textSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 2)
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(KosFlowColors.textSecondary)
+            .padding(.horizontal, 4)
+    }
+
+    // MARK: - CSV Handlers
 
     private func exportCSV() async {
         portabilityError = nil
@@ -475,157 +479,5 @@ struct ProfileView: View {
                 portabilityError = "Gagal membaca file CSV: \(error.localizedDescription)"
             }
         }
-    }
-
-    // MARK: - Apple Shortcuts & Siri
-
-    private var shortcutsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Apple Shortcuts & Siri")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(KosFlowColors.textPrimary)
-
-            shortcutGuideRow(
-                icon: "plus.circle.fill",
-                title: "Catat Transaksi KosFlow",
-                phrase: "\"Hey Siri, Catat transaksi di KosFlow\""
-            )
-
-            Rectangle()
-                .fill(KosFlowColors.borderSubtle)
-                .frame(height: 1)
-
-            shortcutGuideRow(
-                icon: "checkmark.shield.fill",
-                title: "Verifikasi Bukti Transfer KosFlow",
-                phrase: "\"Hey Siri, Verifikasi transfer di KosFlow\""
-            )
-
-            ShortcutsLink()
-                .shortcutsLinkStyle(.dark)
-                .padding(.top, 4)
-        }
-        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
-    }
-
-    private func shortcutGuideRow(icon: String, title: String, phrase: String) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(KosFlowColors.accentPrimary.opacity(0.12))
-                    .frame(width: 36, height: 36)
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.accentPrimary)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                Text(phrase)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-            }
-
-            Spacer()
-        }
-    }
-
-    // MARK: - Koneksi Backend
-
-    private var backendConnectionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Koneksi Backend")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(KosFlowColors.textPrimary)
-
-            TextField("Base URL Backend", text: $serverURL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .font(.system(size: 14))
-                .padding(12)
-                .background(KosFlowColors.bgInset)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                )
-
-            Button {
-                APIClient.shared.updateBaseURL(serverURL)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                savedBanner = true
-            } label: {
-                Text("Simpan URL Server")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(KosFlowColors.accentPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-
-            if savedBanner {
-                Text("URL server diperbarui: \(APIClient.shared.baseURLString)")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(KosFlowColors.semanticSuccess)
-            }
-
-            Text("Default produksi: \(AppConfig.apiBaseURL). Dapat diganti ke http://localhost:3000/api/v1 untuk pengujian lokal.")
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(KosFlowColors.textSecondary)
-        }
-        .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
-    }
-
-    // MARK: - Keluar
-
-    private var signOutButton: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            showSignOutAlert = true
-        } label: {
-            Text("Keluar")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(KosFlowColors.semanticDanger)
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(KosFlowColors.bgCard)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(KosFlowColors.semanticDanger.opacity(0.24), lineWidth: 1)
-                        )
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Hapus Akun
-
-    private var deleteAccountButton: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            showDeleteAccountSheet = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "trash")
-                    .font(.system(size: 14, weight: .semibold))
-                Text("Hapus Akun Permanen")
-                    .font(.system(size: 14, weight: .semibold))
-            }
-            .foregroundStyle(KosFlowColors.semanticDanger)
-            .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(KosFlowColors.semanticDanger.opacity(0.08))
-            )
-        }
-        .buttonStyle(.plain)
     }
 }

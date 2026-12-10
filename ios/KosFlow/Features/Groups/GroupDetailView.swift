@@ -16,6 +16,7 @@ struct GroupDetailView: View {
     @State private var showSettlementSheet = false
     @State private var prefilledSettlementDebt: SimplifiedDebtDTO?
     @State private var showGuestSheet = false
+    @State private var showInviteQRSheet = false
     @State private var showLeaveAlert = false
     @State private var settlementToReject: GroupSettlementItemDTO?
     @State private var copiedInvite = false
@@ -115,6 +116,13 @@ struct GroupDetailView: View {
                         Label("Salin Kode Undangan", systemImage: "doc.on.doc")
                     }
 
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showInviteQRSheet = true
+                    } label: {
+                        Label("Tampilkan QR Undangan", systemImage: "qrcode")
+                    }
+
                     Divider()
 
                     Button(role: .destructive) {
@@ -164,6 +172,9 @@ struct GroupDetailView: View {
         }
         .sheet(isPresented: $showGuestSheet) {
             AddGuestMemberSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $showInviteQRSheet) {
+            GroupInviteQRSheet(group: group)
         }
         .sheet(item: $settlementToReject) { item in
             RejectSettlementSheet(
@@ -244,6 +255,24 @@ struct GroupDetailView: View {
                     )
                 }
                 .buttonStyle(.plain)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showInviteQRSheet = true
+                } label: {
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(KosFlowColors.bgCard)
+                                .overlay(Capsule().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tampilkan QR undangan")
             }
         }
     }

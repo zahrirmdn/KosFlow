@@ -112,3 +112,16 @@ Implementasi acuan: `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `ios/KosFlow
   - Pengguna dapat mengarsipkan dompet aktif lewat aksi cepat **Arsipkan** (riwayat transaksi dan saldo tetap terjaga di database, sementara saldo dompet terarsip dikecualikan dari Total Saldo aktif).
   - Tombol arsip di header `WalletsView` maupun tautan di `AllWalletCardsSheet` membuka `ArchivedWalletsSheet` untuk melihat dompet terarsip dan memulihkannya kembali (`isArchived: false`) dalam 1 ketukan.
 
+## 10. QR Code Undang & Gabung Grup Kos (v2.3)
+
+- **Deep Link & Parser (`GroupQRHelper.swift`, `Info.plist`):**
+  - URL scheme `kosflow://` didaftarkan pada `CFBundleURLTypes` (`Info.plist`), dengan format payload QR `kosflow://join?code=<6_CHAR>`.
+  - Generator memakai `CoreImage` (`CIFilter.qrCodeGenerator()`, `correctionLevel = "M"`) dengan rendering tajam tanpa interpolasi blur; parser `parseInviteCode(from:)` mendukung `kosflow://join?code=XXXXXX`, URL web dengan query `?code=XXXXXX`, dan kode 6 karakter alfanumerik mentah (`^[A-Za-z0-9]{6}$`), serta menolak QR asing (misal QRIS).
+  - Deteksi gambar dari galeri memakai `CIDetector(ofType: CIDetectorTypeQRCode)`.
+- **Sisi Pengundang (`GroupInviteQRSheet.swift`):**
+  - Dapat dibuka dari tombol ikon QR di kartu `GroupsView`, pill kode undangan di `GroupDetailView`, maupun menu kanan atas `GroupDetailView`.
+  - Menampilkan kartu QR putih solid (`#FFFFFF`) kontras tinggi (tetap putih di Dark Mode) dengan kode 6 karakter, tombol **Bagikan Gambar QR** (`ImageRenderer` + `ShareLink`), dan tombol **Salin Kode**.
+- **Sisi Penerima (`QRCodeScannerView.swift`, `JoinGroupSheet`, `KosFlowApp.swift`):**
+  - Scanner kamera native berbasis `AVCaptureSession` + tombol torch dan `PhotosPicker` **Pilih dari Galeri**, dilengkapi fallback ramah untuk Simulator atau kondisi izin kamera ditolak.
+  - `.onOpenURL` di root `KosFlowApp` otomatis mengarahkan deep link `kosflow://join?code=...` ke tab **Grup Kos** dan membuka `JoinGroupSheet` dengan kode terisi otomatis.
+

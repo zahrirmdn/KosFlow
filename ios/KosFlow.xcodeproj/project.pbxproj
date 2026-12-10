@@ -51,6 +51,9 @@
 		A60000000000000000000002 /* KosFlowSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000000000000000000002 /* KosFlowSplashView.swift */; };
 		A60000000000000000000003 /* ProfileEditSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000000000000000000003 /* ProfileEditSheets.swift */; };
 		A60000000000000000000004 /* TransactionDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000000000000000000004 /* TransactionDetailSheet.swift */; };
+		A70000000000000000000001 /* GroupQRHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70000000000000000000001 /* GroupQRHelper.swift */; };
+		A70000000000000000000002 /* GroupInviteQRSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70000000000000000000002 /* GroupInviteQRSheet.swift */; };
+		A70000000000000000000003 /* QRCodeScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70000000000000000000003 /* QRCodeScannerView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -101,6 +104,9 @@
 		B60000000000000000000002 /* KosFlowSplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowSplashView.swift"; sourceTree = "<group>"; };
 		B60000000000000000000003 /* ProfileEditSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileEditSheets.swift"; sourceTree = "<group>"; };
 		B60000000000000000000004 /* TransactionDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionDetailSheet.swift"; sourceTree = "<group>"; };
+		B70000000000000000000001 /* GroupQRHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupQRHelper.swift"; sourceTree = "<group>"; };
+		B70000000000000000000002 /* GroupInviteQRSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupInviteQRSheet.swift"; sourceTree = "<group>"; };
+		B70000000000000000000003 /* QRCodeScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRCodeScannerView.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -161,10 +167,19 @@
 				58A7C1C28A466D7C1F89767F /* Network */,
 				C20000000000000000000001 /* Notifications */,
 				858964B697BCC252A5DCF6C3 /* OCR */,
+				C70000000000000000000001 /* QR */,
 				391D399A901B3B891482520A /* Security */,
 				C40000000000000000000001 /* Storage */,
 			);
 			path = "Core";
+			sourceTree = "<group>";
+		};
+		C70000000000000000000001 /* QR */ = {
+			isa = PBXGroup;
+			children = (
+				B70000000000000000000001 /* GroupQRHelper.swift */,
+			);
+			path = "QR";
 			sourceTree = "<group>";
 		};
 		C40000000000000000000001 /* Storage */ = {
@@ -292,8 +307,10 @@
 			isa = PBXGroup;
 			children = (
 				A4E4BBF79F8CCA21605DC30B /* GroupDetailView.swift */,
+				B70000000000000000000002 /* GroupInviteQRSheet.swift */,
 				0806A881B982230303B39C99 /* GroupsView.swift */,
 				5344A755FDD3B3AC4C9EA616 /* GroupsViewModel.swift */,
+				B70000000000000000000003 /* QRCodeScannerView.swift */,
 				B50000000000000000000002 /* SplitTransactionDetailView.swift */,
 			);
 			path = "Groups";
@@ -426,6 +443,9 @@
 				A60000000000000000000002 /* KosFlowSplashView.swift in Sources */,
 				A60000000000000000000003 /* ProfileEditSheets.swift in Sources */,
 				A60000000000000000000004 /* TransactionDetailSheet.swift in Sources */,
+				A70000000000000000000001 /* GroupQRHelper.swift in Sources */,
+				A70000000000000000000002 /* GroupInviteQRSheet.swift in Sources */,
+				A70000000000000000000003 /* QRCodeScannerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

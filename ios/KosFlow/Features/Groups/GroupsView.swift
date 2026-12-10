@@ -1,11 +1,21 @@
+import PhotosUI
 import SwiftUI
 
 struct GroupsView: View {
     let session: SessionViewModel
+    @Binding var pendingInviteCode: String?
     @State private var viewModel = GroupsViewModel()
     @State private var showCreateSheet = false
     @State private var showJoinSheet = false
+    @State private var showQRScanner = false
+    @State private var qrGroupToShare: GroupDTO?
+    @State private var joinInitialCode: String = ""
     @State private var copiedGroupId: String?
+
+    init(session: SessionViewModel, pendingInviteCode: Binding<String?> = .constant(nil)) {
+        self.session = session
+        self._pendingInviteCode = pendingInviteCode
+    }
 
     var body: some View {
         NavigationStack {
@@ -53,12 +63,47 @@ struct GroupsView: View {
             .task {
                 await viewModel.loadGroups()
             }
+            .onAppear {
+                consumePendingInviteCodeIfNeeded()
+            }
+            .onChange(of: pendingInviteCode) { _, _ in
+                consumePendingInviteCodeIfNeeded()
+            }
             .sheet(isPresented: $showCreateSheet) {
                 CreateGroupSheet(viewModel: viewModel)
             }
-            .sheet(isPresented: $showJoinSheet) {
-                JoinGroupSheet(viewModel: viewModel)
+            .sheet(isPresented: $showJoinSheet, onDismiss: {
+                joinInitialCode = ""
+            }) {
+                JoinGroupSheet(viewModel: viewModel, initialInviteCode: joinInitialCode)
             }
+            .sheet(item: $qrGroupToShare) { group in
+                GroupInviteQRSheet(group: group)
+            }
+            .fullScreenCover(isPresented: $showQRScanner) {
+                QRCodeScannerView { detectedCode in
+                    joinInitialCode = detectedCode
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                        showJoinSheet = true
+                    }
+                }
+            }
+        }
+    }
+
+    private func consumePendingInviteCodeIfNeeded() {
+        guard let code = pendingInviteCode,
+              let normalized = GroupQRHelper.normalizeInviteCode(code)
+        else {
+            return
+        }
+        pendingInviteCode = nil
+        showQRScanner = false
+        showCreateSheet = false
+        qrGroupToShare = nil
+        joinInitialCode = normalized
+        if !showJoinSheet {
+            showJoinSheet = true
         }
     }
 
@@ -76,6 +121,13 @@ struct GroupsView: View {
             }
 
             Spacer()
+
+            KosFlowCircleIconButton(
+                systemImage: "qrcode.viewfinder",
+                accessibilityLabel: "Scan QR undangan grup"
+            ) {
+                showQRScanner = true
+            }
         }
     }
 
@@ -215,6 +267,21 @@ struct GroupsView: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    qrGroupToShare = group
+                } label: {
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .frame(width: 28, height: 28)
+                        .background(KosFlowColors.bgCard)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("QR undangan \(group.name)")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -325,11 +392,17 @@ struct CreateGroupSheet: View {
 
 struct JoinGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: GroupsViewModel
+    var initialInviteCode: String = ""
 
     @State private var inviteCode: String = ""
     @State private var displayName: String = ""
     @State private var isJoining = false
+    @State private var showScanner = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var isScanningPhoto = false
+    @State private var scanErrorMessage: String?
 
     private var sanitizedCode: String {
         String(
@@ -345,7 +418,7 @@ struct JoinGroupSheet: View {
         KosFlowSheetScaffold(
             title: "Gabung Grup",
             onClose: { dismiss() },
-            errorMessage: viewModel.errorMessage,
+            errorMessage: scanErrorMessage ?? viewModel.errorMessage,
             primaryTitle: "Gabung Grup",
             primaryStyle: .accent,
             isPrimaryLoading: isJoining,
@@ -358,9 +431,13 @@ struct JoinGroupSheet: View {
                         displayName: displayName
                     )
                     isJoining = false
-                    if joined != nil {
+                    if let joined {
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         dismiss()
+                        feedbackCenter.showSuccess(
+                            title: "Berhasil Bergabung",
+                            message: "Anda kini tergabung di grup \"\(joined.name)\"."
+                        )
                     }
                 }
             }
@@ -401,7 +478,49 @@ struct JoinGroupSheet: View {
                         }
                     }
 
-                Text("Minta kode undangan dari admin atau teman satu kos Anda.")
+                HStack(spacing: 10) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        scanErrorMessage = nil
+                        showScanner = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Text("Scan QR Grup")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(KosFlowColors.accentPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.10)))
+                    }
+                    .buttonStyle(.plain)
+
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        HStack(spacing: 6) {
+                            if isScanningPhoto {
+                                ProgressView().scaleEffect(0.8)
+                            } else {
+                                Image(systemName: "photo.on.rectangle.angled")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                            }
+                            Text("Dari Galeri")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(
+                            Capsule()
+                                .fill(KosFlowColors.bgInset)
+                                .overlay(Capsule().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
+                        )
+                    }
+                    .disabled(isScanningPhoto)
+                }
+
+                Text("Minta kode undangan dari admin atau pindai QR undangan grup KosFlow.")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(KosFlowColors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -425,6 +544,49 @@ struct JoinGroupSheet: View {
                     )
             }
             .kosFlowCard(radius: 20, padding: 16)
+        }
+        .onAppear {
+            if !initialInviteCode.isEmpty, inviteCode.isEmpty {
+                inviteCode = initialInviteCode
+            }
+        }
+        .fullScreenCover(isPresented: $showScanner) {
+            QRCodeScannerView { detectedCode in
+                inviteCode = detectedCode
+                scanErrorMessage = nil
+            }
+        }
+        .onChange(of: selectedPhotoItem) { _, newItem in
+            guard let newItem else { return }
+            Task { await detectQRFromGallery(newItem) }
+        }
+    }
+
+    private func detectQRFromGallery(_ item: PhotosPickerItem) async {
+        isScanningPhoto = true
+        scanErrorMessage = nil
+        defer {
+            isScanningPhoto = false
+            selectedPhotoItem = nil
+        }
+
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data)
+        else {
+            scanErrorMessage = "Gambar tidak dapat dibaca."
+            return
+        }
+
+        let detected = await Task.detached(priority: .userInitiated) {
+            GroupQRHelper.detectInviteCode(in: image)
+        }.value
+
+        if let detected {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            inviteCode = detected
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            scanErrorMessage = "QR ini bukan undangan grup KosFlow."
         }
     }
 }

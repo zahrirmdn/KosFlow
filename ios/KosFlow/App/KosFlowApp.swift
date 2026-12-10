@@ -8,13 +8,17 @@ struct KosFlowApp: App {
     @StateObject private var biometricLock = BiometricLockManager()
     @StateObject private var feedbackCenter = KosFlowFeedbackCenter()
     @State private var showSplash = true
+    @State private var pendingJoinInviteCode: String?
 
     var body: some Scene {
         WindowGroup {
             ZStack {
                 Group {
                     if session.isAuthenticated {
-                        MainTabView(session: session)
+                        MainTabView(
+                            session: session,
+                            pendingJoinInviteCode: $pendingJoinInviteCode
+                        )
                     } else {
                         AuthView(session: session)
                     }
@@ -38,6 +42,11 @@ struct KosFlowApp: App {
             .environmentObject(feedbackCenter)
             .kosFlowFeedbackOverlay(feedbackCenter)
             .modelContainer(OfflineCacheStore.shared.container)
+            .onOpenURL { url in
+                if let inviteCode = GroupQRHelper.parseInviteCode(from: url.absoluteString) {
+                    pendingJoinInviteCode = inviteCode
+                }
+            }
             .onAppear {
                 biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated)
             }
@@ -57,6 +66,7 @@ struct KosFlowApp: App {
 
 struct MainTabView: View {
     let session: SessionViewModel
+    @Binding var pendingJoinInviteCode: String?
     @State private var selectedTab: KosFlowTab = .home
 
     var body: some View {
@@ -71,7 +81,7 @@ struct MainTabView: View {
                 case .wallets:
                     WalletsView()
                 case .groups:
-                    GroupsView(session: session)
+                    GroupsView(session: session, pendingInviteCode: $pendingJoinInviteCode)
                 case .profile:
                     ProfileView(session: session)
                 }
@@ -84,5 +94,15 @@ struct MainTabView: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .tint(KosFlowColors.accentPrimary)
+        .onAppear {
+            if pendingJoinInviteCode != nil {
+                selectedTab = .groups
+            }
+        }
+        .onChange(of: pendingJoinInviteCode) { _, newValue in
+            if newValue != nil {
+                selectedTab = .groups
+            }
+        }
     }
 }

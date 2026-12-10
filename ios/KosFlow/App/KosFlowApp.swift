@@ -25,9 +25,12 @@ struct KosFlowApp: App {
                 }
 
                 if session.isAuthenticated && biometricLock.isLocked {
-                    BiometricLockView(lockManager: biometricLock)
-                        .transition(.opacity)
-                        .zIndex(99)
+                    BiometricLockView(
+                        lockManager: biometricLock,
+                        userName: session.userName
+                    )
+                    .transition(.opacity)
+                    .zIndex(99)
                 }
 
                 if showSplash {
@@ -38,6 +41,7 @@ struct KosFlowApp: App {
                     .zIndex(100)
                 }
             }
+            .animation(.easeInOut(duration: 0.25), value: biometricLock.isLocked)
             .tint(KosFlowColors.accentPrimary)
             .environmentObject(feedbackCenter)
             .kosFlowFeedbackOverlay(feedbackCenter)

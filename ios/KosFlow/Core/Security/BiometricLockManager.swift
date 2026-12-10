@@ -40,7 +40,7 @@ final class BiometricLockManager: ObservableObject {
         case .touchID:
             return "touchid"
         default:
-            return "lock.shield"
+            return "lock.open.fill"
         }
     }
 
@@ -53,15 +53,22 @@ final class BiometricLockManager: ObservableObject {
     }
 
     func unlock() async -> Bool {
+        await evaluateAuthentication(policy: .deviceOwnerAuthentication)
+    }
+
+    func unlockWithPasscode() async -> Bool {
+        await evaluateAuthentication(policy: .deviceOwnerAuthentication)
+    }
+
+    private func evaluateAuthentication(policy: LAPolicy) async -> Bool {
         lastAuthError = nil
         let context = LAContext()
         context.localizedCancelTitle = "Batal"
 
         var policyError: NSError?
-        let policy: LAPolicy = .deviceOwnerAuthentication
         guard context.canEvaluatePolicy(policy, error: &policyError) else {
             lastAuthError = policyError?.localizedDescription
-                ?? "Autentikasi biometrik tidak tersedia pada perangkat ini."
+                ?? "Autentikasi perangkat tidak tersedia pada perangkat ini."
             return false
         }
 
@@ -71,7 +78,10 @@ final class BiometricLockManager: ObservableObject {
                 localizedReason: "Buka kunci aplikasi KosFlow"
             )
             if success {
-                isLocked = false
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    isLocked = false
+                }
             }
             return success
         } catch {

@@ -121,7 +121,7 @@ Dokumen ini menjadi acuan visual dan interaksi tunggal bagi pengembangan antarmu
    * Di dalam `GroupDetailView`: kartu **Debt Simplification** ("Siapa bayar siapa paling ringkas") + daftar **Rich Status Cards** untuk patungan & pelunasan `Pending` (dengan aksi Konfirmasi / Tolak).
 4. **Tab 4 — Profil (`ProfileView`)**:
    * Info akun & kartu **Rekening Tujuan Transfer** (otomatis terlampir saat *Share WA*).
-   * Kartu **Tanggal Awal Siklus Anggaran (Gajian)** (1–28), **Keamanan Biometrik** (Face ID / Touch ID), panduan **Apple Shortcuts**, dan tombol **Hapus Akun** (`DeleteAccountSheet`).
+   * Kartu **Tanggal Awal Siklus Anggaran (Gajian)** (1–28), **Keamanan Biometrik** (Face ID / Touch ID), dan tombol **Hapus Akun** (`DeleteAccountSheet`).
    * Preferensi tampilan (Hide Balance default) & tombol Keluar.
 
 ### 4.1 Layar Turunan v1.2 & v1.3 (Tanpa Tab Tambahan)

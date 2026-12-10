@@ -22,9 +22,8 @@ Setiap AI agent (atau developer) yang menulis atau mengubah kode di repositori *
 - [ ] Perubahan kontrak JSON di `backend/src/validators/` wajib diselaraskan dengan `ios/KosFlow/Core/Network/APIModels.swift` dan `docs/03-api-contract.md`.
 - [ ] Jangan tambahkan dependensi native OS-specific di `backend/package.json` yang dapat gagal di-build pada Vercel Linux Serverless.
 
-## 4. Aturan iOS & Apple Shortcuts
-- [ ] `VerifyTransferIntent` tetap memanggil `requestConfirmation(...)` sebelum `confirmSettlement` (human-in-the-loop).
-- [ ] Ekstraksi nominal struk dilakukan lokal via `Vision` (`VNRecognizeTextRequest`), bukan layanan AI eksternal.
+## 4. Aturan iOS & On-Device OCR
+- [ ] Ekstraksi nominal struk & bukti transfer dilakukan lokal via `Vision` (`VNRecognizeTextRequest`), bukan layanan AI eksternal.
 - [ ] Jika menambah file `.swift` baru di `ios/KosFlow/`, pastikan file tersebut terdaftar di `ios/KosFlow.xcodeproj/project.pbxproj`.
 
 ## 5. Verifikasi Wajib Sebelum Selesai

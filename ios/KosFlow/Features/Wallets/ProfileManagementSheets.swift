@@ -1,4 +1,3 @@
-import AppIntents
 import SwiftUI
 
 // MARK: - Sheet 1: Payday Day Picker (1..28)
@@ -396,81 +395,6 @@ struct PaymentAccountSheet: View {
         } catch {
             // Local preference is saved; surface backend sync issue clearly
             errorMessage = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Sheet 5: Panduan Apple Shortcuts & Siri
-
-struct ShortcutsGuideSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        KosFlowSheetScaffold(
-            title: "Apple Shortcuts & Siri",
-            onClose: { dismiss() }
-        ) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Perintah Suara Siap Pakai")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-
-                guideRow(
-                    icon: "plus.circle.fill",
-                    tint: KosFlowColors.accentPrimary,
-                    title: "Catat Transaksi KosFlow",
-                    phrase: "\"Hey Siri, Catat transaksi di KosFlow\""
-                )
-
-                ProfileInsetDivider()
-
-                guideRow(
-                    icon: "checkmark.shield.fill",
-                    tint: KosFlowColors.semanticSuccess,
-                    title: "Verifikasi Bukti Transfer KosFlow",
-                    phrase: "\"Hey Siri, Verifikasi transfer di KosFlow\""
-                )
-            }
-            .kosFlowCard(radius: 20, padding: 18)
-
-            VStack(spacing: 12) {
-                Text("Buka aplikasi Shortcuts untuk memasang pintasan otomatis atau melihat semua aksi KosFlow.")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-                    .multilineTextAlignment(.center)
-
-                HStack {
-                    Spacer(minLength: 0)
-                    ShortcutsLink()
-                        .shortcutsLinkStyle(.dark)
-                    Spacer(minLength: 0)
-                }
-            }
-            .kosFlowCard(radius: 20, padding: 18)
-        }
-    }
-
-    private func guideRow(icon: String, tint: Color, title: String, phrase: String) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(tint.opacity(0.12))
-                    .frame(width: 36, height: 36)
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(tint)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                Text(phrase)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-            }
-
-            Spacer()
         }
     }
 }

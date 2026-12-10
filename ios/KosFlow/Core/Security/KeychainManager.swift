@@ -1,8 +1,8 @@
 import Foundation
 import Security
 
-/// Thread-safe Keychain wrapper using a Shared Keychain Access Group so both
-/// the main KosFlow app and background App Intents can read/write JWT tokens.
+/// Thread-safe Keychain wrapper for storing and reading KosFlow JWT tokens
+/// and session metadata with graceful fallback on unsigned Simulator builds.
 final class KeychainManager: @unchecked Sendable {
     static let shared = KeychainManager()
 

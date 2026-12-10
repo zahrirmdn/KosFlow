@@ -553,7 +553,7 @@ struct WalletFormSheet: View {
                         Text("Jadikan Dompet Default")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(KosFlowColors.textPrimary)
-                        Text("Digunakan otomatis saat mencatat transaksi lewat Apple Shortcuts.")
+                        Text("Digunakan sebagai dompet utama saat mencatat transaksi.")
                             .font(.system(size: 12, weight: .regular))
                             .foregroundStyle(KosFlowColors.textSecondary)
                     }

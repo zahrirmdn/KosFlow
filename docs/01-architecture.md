@@ -8,7 +8,7 @@ Dokumen ini menjadi acuan arsitektur end-to-end KosFlow berdasarkan SRS v1.1 dan
 ┌──────────────────────────────────────────────────────────────────────┐
 │ iOS Native App (iOS 17+, Swift 6, SwiftUI, MVVM)                     │
 │  • Local Cache (SwiftData — target offline read-only)                │
-│  • Apple Shortcuts (AppIntents) & On-Device OCR (Apple Vision)       │
+│  • On-Device OCR (Apple Vision — Struk & Bukti Transfer)             │
 │  • Keychain (Shared Access Group: com.kosflow.shared)                 │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ HTTPS / JSON + Bearer JWT

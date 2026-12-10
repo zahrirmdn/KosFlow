@@ -14,7 +14,6 @@ struct ProfileView: View {
     @State private var showPaymentAccountSheet = false
     @State private var showBudgetLimitSheet = false
     @State private var showPaydaySheet = false
-    @State private var showShortcutsSheet = false
     @State private var showSignOutAlert = false
     @State private var showDeleteAccountSheet = false
 
@@ -42,7 +41,6 @@ struct ProfileView: View {
                     accountHeroCard
                     financeSection
                     privacySecuritySection
-                    integrationsSection
                     signOutCard
                     deleteAccountTextButton
                     versionFooter
@@ -78,9 +76,6 @@ struct ProfileView: View {
             }
             .sheet(isPresented: $showPaydaySheet) {
                 PaydayDayPickerSheet(session: session)
-            }
-            .sheet(isPresented: $showShortcutsSheet) {
-                ShortcutsGuideSheet()
             }
             .sheet(isPresented: $showDeleteAccountSheet) {
                 DeleteAccountSheet(session: session)
@@ -307,27 +302,7 @@ struct ProfileView: View {
         return context.biometryType == .touchID ? "Kunci dengan Touch ID" : "Kunci dengan Face ID"
     }
 
-    // MARK: - d. Integrasi
-
-    private var integrationsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionHeader("Integrasi")
-
-            ProfileSettingRow(
-                icon: "sparkles",
-                iconTint: KosFlowColors.semanticWarning,
-                title: "Apple Shortcuts & Siri",
-                subtitle: "Catat transaksi & OCR bukti transfer"
-            ) {
-                showShortcutsSheet = true
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 5)
-            .kosFlowCard(radius: 22, padding: 0)
-        }
-    }
-
-    // MARK: - e. Aksi Akun & Footer
+    // MARK: - d. Aksi Akun & Footer
 
     private var signOutCard: some View {
         Button {

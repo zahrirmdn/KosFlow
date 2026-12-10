@@ -293,10 +293,10 @@ Status kode standar:
     ```
 
 
-## 4. Kontrak Khusus Apple Shortcuts
+## 4. Kontrak Pencatatan Dompet Default & Pencocokan OCR
 
-### 3.1 Pencatatan Cepat (`POST /api/v1/transactions`)
-Digunakan oleh `LogTransactionIntent` saat berjalan di background (`openAppWhenRun = false`):
+### 4.1 Pencatatan Dompet Default (`POST /api/v1/transactions`)
+Dapat memakai `useDefaultWallet: true` dengan `Idempotency-Key`:
 
 - **Headers wajib:** `Authorization: Bearer <token>` dan `Idempotency-Key: <uuid>`
 - **Body minimal:**
@@ -314,8 +314,8 @@ Digunakan oleh `LogTransactionIntent` saat berjalan di background (`openAppWhenR
   - Memilih otomatis dompet `wallets` milik user dengan `isDefault = true AND isArchived = false` (mengembalikan `404 DefaultWalletNotFound` jika belum diset).
   - Jika `idempotencyKey` yang sama dikirim ulang (misalnya karena retry cold start), server mengembalikan transaksi existing dengan `idempotentReplay: true` tanpa memotong saldo lagi.
 
-### 3.2 Pencocokan OCR Bukti Transfer (`GET /api/v1/settlements/match-candidates`)
-Digunakan oleh `VerifyTransferIntent` sebelum dialog konfirmasi 1-tap:
+### 4.2 Pencocokan OCR Bukti Transfer (`GET /api/v1/settlements/match-candidates`)
+Digunakan oleh `QuickVerifyOCRSheet` setelah ekstraksi nominal via Apple Vision:
 
 - **Query params:** `amountIdr` (wajib, integer positif hasil OCR) dan `toleranceIdr` (opsional, default `5000`).
 - **Response `200`:**

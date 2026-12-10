@@ -1,4 +1,4 @@
-# 04 — Konvensi iOS, SwiftUI, Keychain & Apple Shortcuts
+# 04 — Konvensi iOS, SwiftUI, Keychain & On-Device Vision OCR
 
 Panduan wajib untuk seluruh pengembangan di `ios/KosFlow/`.
 
@@ -16,13 +16,12 @@ Panduan wajib untuk seluruh pengembangan di `ios/KosFlow/`.
   - Wajib menyediakan `SignInWithAppleButton` (`AuthenticationServices`) dan jalur penghapusan akun mandiri (sesuai SRS `REQ-AUTH-02` & `REQ-AUTH-05`).
   - Foto struk/bukti transfer yang diunggah ke cloud (jika fitur R2 aktif) wajib dikompresi di perangkat hingga `<= 500 KB`.
 
-## 2. Keamanan Keychain (Shared Keychain Access Group)
+## 2. Keamanan Keychain
 
 Implementasi acuan: `ios/KosFlow/Core/Security/KeychainManager.swift` & `ios/KosFlow/KosFlow.entitlements`.
 
 - **Wajib simpan JWT di Apple Keychain** (`Security` framework) — **dilarang keras** menyimpan `accessToken` atau `refreshToken` di `UserDefaults`.
-- **Shared Keychain Access Group:** Dikonfigurasi dengan `com.kosflow.shared` (`$(AppIdentifierPrefix)com.kosflow.shared` di `KosFlow.entitlements`, digabungkan dengan `AppIdentifierPrefix` dari `Info.plist`) serta atribut `kSecAttrAccessibleAfterFirstUnlock` agar token dapat dibaca secara aman baik oleh aplikasi utama maupun **App Intents** di background.
-- Fallback non-access-group hanya diizinkan saat `errSecMissingEntitlement` terjadi pada build Simulator lokal tanpa provisioning profile.
+- `KeychainManager` mendukung `com.kosflow.shared` (`$(AppIdentifierPrefix)com.kosflow.shared`) dengan atribut `kSecAttrAccessibleAfterFirstUnlock` serta fallback non-access-group saat `errSecMissingEntitlement` terjadi pada build Simulator lokal tanpa provisioning profile.
 - `UserDefaults` hanya boleh menyimpan preferensi non-sensitif seperti `kosflow_api_base_url`.
 
 ## 3. Networking & Ketahanan Koneksi (`APIClient.swift`)
@@ -34,9 +33,9 @@ Implementasi acuan: `ios/KosFlow/Core/Security/KeychainManager.swift` & `ios/Kos
   - Injeksi otomatis `Authorization: Bearer <token>` dari `KeychainManager.shared`.
   - Injeksi `Idempotency-Key` yang konsisten antar-retry untuk setiap request `POST` dan `PATCH`.
 
-## 4. Aturan AppIntents & On-Device Vision OCR
+## 4. Aturan On-Device Vision OCR (Galeri & Kamera In-App)
 
-Implementasi acuan: `ios/KosFlow/Intents/` & `ios/KosFlow/Core/OCR/TransferOCRParser.swift`.
+Implementasi acuan: `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `ios/KosFlow/Core/OCR/ReceiptItemScanner.swift`, `QuickVerifyOCRSheet` (`DashboardView.swift`), dan `SettlementSheetView.swift`.
 
 ### A. On-Device OCR (`TransferOCRParser.swift`)
 - Wajib menggunakan Apple `Vision` (`VNRecognizeTextRequest`) dengan:
@@ -46,23 +45,12 @@ Implementasi acuan: `ios/KosFlow/Intents/` & `ios/KosFlow/Core/OCR/TransferOCRPa
 - Pemrosesan OCR dilakukan **100% lokal di perangkat** (jangan kirim gambar mentah ke layanan AI pihak ketiga).
 - Parsing nominal harus menangani variasi format transfer bank & e-wallet Indonesia (BCA, Mandiri, BRI, BNI, GoPay, OVO, DANA, ShopeePay, QRIS — mis. `Rp 150.000`, `Rp150.000,00`, `IDR 1,250,000.00`, `150.000,-`) dan menghasilkan `Int64` + `rawSnippet`.
 
-### B. `LogTransactionIntent` (Background Logging)
-- Wajib `openAppWhenRun = false` agar dapat dijalankan lewat Action Button, Back Tap, Widget, atau Shortcuts Automations tanpa membuka app.
-- Mengirim `POST /api/v1/transactions` dengan `useDefaultWallet: true`, `source: .shortcut`, dan `idempotencyKey: UUID().uuidString`.
-
-### C. `VerifyTransferIntent` (Human-in-the-Loop Wajib)
-- Menerima `IntentFile` gambar (`supportedTypeIdentifiers: ["public.image"]` agar kompatibel iOS 17+).
+### B. Alur Verifikasi Bukti Transfer In-App (`QuickVerifyOCRSheet` & `SettlementSheetView`)
+- Pengguna memilih screenshot/foto bukti transfer secara manual melalui `PhotosPicker` (Galeri) atau Kamera di dalam aplikasi (`QuickVerifyOCRSheet` dari Beranda maupun form `SettlementSheetView` di Grup).
 - Alur wajib:
   1. Ekstrak nominal via `TransferOCRParser.parse(imageData:)`.
-  2. Panggil `GET /api/v1/settlements/match-candidates`.
-  3. Verifikasi `candidate.viewerRole == .creditor`.
-  4. **WAJIB memanggil `try await requestConfirmation(...)`** (konfirmasi eksplisit 1-tap oleh pengguna) dengan menampilkan nominal OCR, nominal tagihan, nama pengirim, dan nama grup.
-  5. Hanya setelah pengguna menyetujui, panggil `PATCH /api/v1/settlements/:id/confirm`.
-- **Dilarang keras** mengonfirmasi pelunasan atau mengubah saldo dompet secara otomatis dari Shortcut tanpa `requestConfirmation(...)`.
-
-### D. `KosFlowShortcuts` (`AppShortcutsProvider`)
-- Wajib mendaftarkan kedua intent di atas dengan frasa Siri/Shortcuts yang menyertakan `\(.applicationName)`.
-- Di Swift 6, properti statis `title`, `description`, `openAppWhenRun`, dan `shortcutTileColor` wajib `static let` agar aman terhadap strict concurrency.
+  2. Pada `QuickVerifyOCRSheet`, panggil `GET /api/v1/settlements/match-candidates`, verifikasi `candidate.viewerRole == .creditor`, lalu tunggu pengguna menekan **Konfirmasi** sebelum memanggil `PATCH /api/v1/settlements/:id/confirm`.
+  3. Pada `SettlementSheetView`, nominal hasil OCR mengisi input nominal pelunasan untuk ditinjau dan dikirim oleh pengguna.
 
 ## 5. Perencanaan Anggaran 5-Bucket, Analitik & Pengingat Tagihan H-1 (v1.2)
 

@@ -431,7 +431,7 @@ struct DashboardView: View {
                     }
 
                     HStack {
-                        Text("Buka Perencanaan & Analitik 5-Bucket")
+                        Text("Buka Perencanaan & Analitik")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(KosFlowColors.accentPrimary)
                         Spacer()

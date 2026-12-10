@@ -32,12 +32,13 @@ struct BudgetAnalyticsView: View {
                     KosFlowSkeletonCard(height: 160)
                 } else {
                     if let summary = viewModel.budgetsSummary {
-                        fiveBucketOverviewCard(summary)
+                        budgetOverviewCard(summary)
+                        goalsShortcutCard
                         categoryBreakdownSection(summary)
                     }
 
                     if let analytics = viewModel.analytics {
-                        topSpendingSection(analytics)
+                        topSpendingSection(analytics, summary: viewModel.budgetsSummary)
                     }
                 }
             }
@@ -48,6 +49,8 @@ struct BudgetAnalyticsView: View {
         .background(KosFlowColors.bgCanvas.ignoresSafeArea())
         .navigationTitle("Perencanaan & Analitik")
         .navigationBarTitleDisplayMode(.large)
+        .toolbarBackground(KosFlowColors.bgCanvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -66,6 +69,9 @@ struct BudgetAnalyticsView: View {
         }
         .task {
             await viewModel.load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .kosFlowTransactionsDidChange)) { _ in
+            Task { await viewModel.load() }
         }
         .sheet(isPresented: $showEditBudgetSheet) {
             if let summary = viewModel.budgetsSummary {
@@ -112,99 +118,184 @@ struct BudgetAnalyticsView: View {
         .kosFlowCard(radius: 20, padding: 12)
     }
 
-    // MARK: - 5-Bucket Cashflow Summary Card
+    // MARK: - Ringkasan Anggaran Hero Card
 
-    private func fiveBucketOverviewCard(_ summary: BudgetsSummaryResponse) -> some View {
-        let isOver = summary.status == .overBudget
+    private struct OverviewStatusAppearance {
+        let title: String
+        let foreground: Color
+        let background: Color
+    }
+
+    private func resolveOverviewStatus(_ summary: BudgetsSummaryResponse) -> OverviewStatusAppearance {
+        if summary.totalExpectedExpenseIdr <= 0 {
+            return OverviewStatusAppearance(
+                title: "Target Belum Diatur",
+                foreground: KosFlowColors.textSecondary,
+                background: KosFlowColors.bgInset
+            )
+        }
+        if summary.totalActualExpenseIdr > summary.totalExpectedExpenseIdr {
+            return OverviewStatusAppearance(
+                title: "Melebihi Batas",
+                foreground: KosFlowColors.semanticDanger,
+                background: KosFlowColors.semanticDanger.opacity(0.12)
+            )
+        }
+        return OverviewStatusAppearance(
+            title: "Sesuai Rencana",
+            foreground: KosFlowColors.accentPrimary,
+            background: KosFlowColors.accentPrimary.opacity(0.12)
+        )
+    }
+
+    private func budgetOverviewCard(_ summary: BudgetsSummaryResponse) -> some View {
+        let statusUI = resolveOverviewStatus(summary)
+        let hasOutflowTarget = summary.totalExpectedExpenseIdr > 0
+        let heroProgress: Double = hasOutflowTarget
+            ? Double(summary.totalActualExpenseIdr) / Double(summary.totalExpectedExpenseIdr)
+            : 0.0
 
         return VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Ringkasan 5-Bucket")
+                    Text("Ringkasan Anggaran")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(KosFlowColors.textPrimary)
-                    Text("Realisasi pengeluaran berbasis porsi pribadi")
+                    Text("Berbasis porsi pengeluaran pribadi")
                         .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(KosFlowColors.textSecondary)
                 }
 
-                Spacer()
+                Spacer(minLength: 6)
 
-                Text(summary.status.displayName)
+                Text(statusUI.title)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(isOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary)
+                    .foregroundStyle(statusUI.foreground)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(
-                        (isOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary)
-                            .opacity(0.12)
-                    )
+                    .background(statusUI.background)
                     .clipShape(Capsule())
+                    .lineLimit(1)
             }
 
-            // Rollover + Total Pengeluaran inset tiles
+            // 2 Sub-Kartu Inset: Sisa Bulan Lalu & Sisa Anggaran
             HStack(spacing: 10) {
                 insetMetricTile(
-                    title: "Rollover Saldo Awal",
+                    title: "Sisa Bulan Lalu",
                     value: RupiahFormatter.string(from: summary.rolloverBalanceIdr, hidden: isBalanceHidden),
                     tint: KosFlowColors.textPrimary
                 )
 
                 insetMetricTile(
-                    title: "Sisa Target Keluar",
-                    value: RupiahFormatter.string(from: summary.totalRemainingExpenseIdr, hidden: isBalanceHidden),
-                    tint: summary.totalRemainingExpenseIdr < 0
-                        ? KosFlowColors.semanticDanger
-                        : KosFlowColors.semanticSuccess
+                    title: "Sisa Anggaran",
+                    value: hasOutflowTarget
+                        ? RupiahFormatter.string(from: summary.totalRemainingExpenseIdr, hidden: isBalanceHidden)
+                        : "Belum diatur",
+                    tint: !hasOutflowTarget
+                        ? KosFlowColors.textSecondary
+                        : (summary.totalRemainingExpenseIdr < 0 ? KosFlowColors.semanticDanger : KosFlowColors.semanticSuccess)
                 )
             }
 
+            // 1 Hero Progress Bar (Total Keluar Aktual vs Total Target)
+            if hasOutflowTarget {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Total Keluar")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                        Spacer()
+                        Text(
+                            "\(RupiahFormatter.string(from: summary.totalActualExpenseIdr, hidden: isBalanceHidden)) / \(RupiahFormatter.string(from: summary.totalExpectedExpenseIdr, hidden: isBalanceHidden))"
+                        )
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(
+                            summary.totalActualExpenseIdr > summary.totalExpectedExpenseIdr
+                                ? KosFlowColors.semanticDanger
+                                : KosFlowColors.textPrimary
+                        )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    }
+
+                    StripedProgressBar(progress: heroProgress)
+                }
+            } else {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    preselectedCategoryId = nil
+                    showEditBudgetSheet = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.accentPrimary)
+                        Text("Atur target bulanan untuk mulai memantau progres")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.textTertiary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(KosFlowColors.bgInset)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
             KosFlowFieldDivider()
 
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 ForEach(summary.buckets) { bucketItem in
-                    bucketProgressRow(bucketItem)
+                    compactBucketProgressRow(bucketItem)
                 }
             }
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                preselectedCategoryId = nil
-                showEditBudgetSheet = true
-            } label: {
-                HStack {
-                    Text("Atur Target Anggaran")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.accentPrimary)
-                    Spacer()
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.accentPrimary)
-                }
-                .padding(.top, 4)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            KosFlowFieldDivider()
-
-            NavigationLink {
-                GoalsTrackerView()
-            } label: {
-                HStack {
-                    Label("Tabungan & Target (Pos Tabungan)", systemImage: "target")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.textPrimary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.textTertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         }
         .kosFlowCard(radius: 24, padding: 18)
+    }
+
+    // MARK: - Standalone Shortcut Card (Tabungan & Target)
+
+    private var goalsShortcutCard: some View {
+        NavigationLink {
+            GoalsTrackerView()
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(KosFlowColors.accentPrimary.opacity(0.12))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "target")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.accentPrimary)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tabungan & Target")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                    Text("Pantau akumulasi pos tabungan & target finansial")
+                        .font(.system(size: 12))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textTertiary)
+            }
+            .kosFlowCard(radius: 20, padding: 16)
+        }
+        .buttonStyle(.plain)
     }
 
     private func insetMetricTile(title: String, value: String, tint: Color) -> some View {
@@ -229,19 +320,33 @@ struct BudgetAnalyticsView: View {
         )
     }
 
-    private func bucketProgressRow(_ item: BucketSummaryDTO) -> some View {
-        let progress: Double = item.expectedIdr > 0
-            ? Double(item.actualIdr) / Double(item.expectedIdr)
+    private func compactBucketProgressRow(_ item: BucketSummaryDTO) -> some View {
+        let hasTarget = item.expectedIdr > 0
+        let isOver = hasTarget && item.bucket != .income && item.actualIdr > item.expectedIdr
+        let progressRatio: Double = hasTarget
+            ? min(max(Double(item.actualIdr) / Double(item.expectedIdr), 0), 1)
             : (item.actualIdr > 0 ? 1.0 : 0.0)
-        let isOver = item.status == .overBudget
+
+        let barColor: Color = {
+            if !hasTarget { return KosFlowColors.textTertiary.opacity(0.38) }
+            return isOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary
+        }()
+
+        let iconColor: Color = {
+            if !hasTarget { return KosFlowColors.textSecondary }
+            return isOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary
+        }()
+
+        let bucketTitle = item.bucket == .debt ? "Cicilan" : item.bucket.displayName
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: item.bucket.systemImage)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 18, alignment: .center)
 
-                Text(item.bucket.displayName)
+                Text(bucketTitle)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(KosFlowColors.textPrimary)
 
@@ -257,7 +362,18 @@ struct BudgetAnalyticsView: View {
                 .minimumScaleFactor(0.78)
             }
 
-            StripedProgressBar(progress: progress)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(KosFlowColors.bgInset)
+                    if progressRatio > 0 {
+                        Capsule()
+                            .fill(barColor)
+                            .frame(width: max(8, geo.size.width * progressRatio))
+                    }
+                }
+            }
+            .frame(height: 5)
         }
     }
 
@@ -265,6 +381,7 @@ struct BudgetAnalyticsView: View {
 
     private func categoryBreakdownSection(_ summary: BudgetsSummaryResponse) -> some View {
         let activeRows = summary.categories.filter { $0.expectedIdr > 0 || $0.actualIdr > 0 }
+        let uncategorized = viewModel.analytics?.categories.first(where: { $0.categoryId == nil && $0.totalIdr > 0 })
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -272,20 +389,21 @@ struct BudgetAnalyticsView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(KosFlowColors.textPrimary)
                 Spacer()
-                Button("Ubah Target") {
+                Button("Atur Target Anggaran") {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     preselectedCategoryId = activeRows.first?.categoryId
                     showEditBudgetSheet = true
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(KosFlowColors.accentPrimary)
+                .disabled(summary.categories.isEmpty)
             }
 
-            if activeRows.isEmpty {
+            if activeRows.isEmpty && uncategorized == nil {
                 KosFlowEmptyStateCard(
                     icon: "chart.bar.doc.horizontal",
                     title: "Target Kategori Belum Diatur",
-                    message: "Tetapkan anggaran bulanan per kategori untuk memantau 5 bucket secara otomatis.",
+                    message: "Tetapkan anggaran bulanan per kategori untuk memantau seluruh pos secara otomatis.",
                     actionTitle: "Atur Target Sekarang"
                 ) {
                     preselectedCategoryId = nil
@@ -294,6 +412,7 @@ struct BudgetAnalyticsView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(activeRows.enumerated()), id: \.element.id) { index, cat in
+                        let catIsOver = cat.expectedIdr > 0 && cat.bucket != .income && cat.actualIdr > cat.expectedIdr
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             preselectedCategoryId = cat.categoryId
@@ -302,12 +421,16 @@ struct BudgetAnalyticsView: View {
                             HStack(spacing: 12) {
                                 ZStack {
                                     Circle()
-                                        .fill(KosFlowColors.bgInset)
+                                        .fill(
+                                            catIsOver
+                                                ? KosFlowColors.semanticDanger.opacity(0.12)
+                                                : KosFlowColors.accentPrimary.opacity(0.10)
+                                        )
                                         .frame(width: 38, height: 38)
                                     Image(systemName: cat.icon)
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(
-                                            cat.status == .overBudget
+                                            catIsOver
                                                 ? KosFlowColors.semanticDanger
                                                 : KosFlowColors.accentPrimary
                                         )
@@ -318,7 +441,7 @@ struct BudgetAnalyticsView: View {
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(KosFlowColors.textPrimary)
                                         .lineLimit(1)
-                                    Text(cat.bucket.displayName)
+                                    Text(cat.bucket == .debt ? "Cicilan" : cat.bucket.displayName)
                                         .font(.system(size: 12))
                                         .foregroundStyle(KosFlowColors.textSecondary)
                                 }
@@ -330,14 +453,20 @@ struct BudgetAnalyticsView: View {
                                         .font(.system(size: 14, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(
-                                            cat.status == .overBudget
+                                            catIsOver
                                                 ? KosFlowColors.semanticDanger
                                                 : KosFlowColors.textPrimary
                                         )
-                                    Text("Target \(RupiahFormatter.string(from: cat.expectedIdr, hidden: isBalanceHidden))")
-                                        .font(.system(size: 11))
-                                        .monospacedDigit()
-                                        .foregroundStyle(KosFlowColors.textTertiary)
+                                    if cat.expectedIdr > 0 {
+                                        Text("Target \(RupiahFormatter.string(from: cat.expectedIdr, hidden: isBalanceHidden))")
+                                            .font(.system(size: 11))
+                                            .monospacedDigit()
+                                            .foregroundStyle(KosFlowColors.textTertiary)
+                                    } else {
+                                        Text("Atur Target")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(KosFlowColors.accentPrimary)
+                                    }
                                 }
                             }
                             .padding(.vertical, 10)
@@ -345,10 +474,55 @@ struct BudgetAnalyticsView: View {
                         }
                         .buttonStyle(.plain)
 
-                        if index < activeRows.count - 1 {
+                        if index < activeRows.count - 1 || uncategorized != nil {
                             KosFlowFieldDivider()
                                 .padding(.leading, 50)
                         }
+                    }
+
+                    if let uncategorized {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            preselectedCategoryId = nil
+                            showEditBudgetSheet = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    Circle()
+                                        .fill(KosFlowColors.bgInset)
+                                        .frame(width: 38, height: 38)
+                                    Image(systemName: uncategorized.icon)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                }
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(uncategorized.categoryName)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textPrimary)
+                                        .lineLimit(1)
+                                    Text("Belum berkategori • Lengkapi target")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(RupiahFormatter.string(from: uncategorized.totalIdr, hidden: isBalanceHidden))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(KosFlowColors.textPrimary)
+                                    Text("Atur Target")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.accentPrimary)
+                                }
+                            }
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .kosFlowCard(radius: 24, padding: 16)
@@ -358,7 +532,23 @@ struct BudgetAnalyticsView: View {
 
     // MARK: - Top Spending Analytics
 
-    private func topSpendingSection(_ analytics: MonthlyAnalyticsResponse) -> some View {
+    private func rankAccentColor(for index: Int) -> Color {
+        switch index {
+        case 0:
+            return KosFlowColors.accentPrimary
+        case 1:
+            return Color(light: Color(hex: 0x475569), dark: Color(hex: 0x94A3B8))
+        case 2:
+            return Color(light: Color(hex: 0x64748B), dark: Color(hex: 0x788496))
+        default:
+            return KosFlowColors.textSecondary
+        }
+    }
+
+    private func topSpendingSection(
+        _ analytics: MonthlyAnalyticsResponse,
+        summary: BudgetsSummaryResponse?
+    ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Pengeluaran Terbesar")
@@ -379,55 +569,76 @@ struct BudgetAnalyticsView: View {
                 )
             } else {
                 VStack(spacing: 14) {
-                    ForEach(analytics.categories) { item in
+                    ForEach(Array(analytics.categories.enumerated()), id: \.element.id) { index, item in
                         let progress = Double(item.percentageBps) / 10_000.0
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 10) {
-                                ZStack {
-                                    Circle()
-                                        .fill(KosFlowColors.bgInset)
-                                        .frame(width: 36, height: 36)
-                                    Image(systemName: item.icon)
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(KosFlowColors.textPrimary)
+                        let rankAccent = rankAccentColor(for: index)
+                        let hasCategoryTarget = item.categoryId.flatMap { id in
+                            summary?.categories.first(where: { $0.categoryId == id })?.expectedIdr
+                        } ?? 0 > 0
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            preselectedCategoryId = item.categoryId
+                            showEditBudgetSheet = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 10) {
+                                    ZStack {
+                                        Circle()
+                                            .fill(rankAccent.opacity(index < 3 ? 0.14 : 0.10))
+                                            .frame(width: 36, height: 36)
+                                        Image(systemName: item.icon)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(rankAccent)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.categoryName)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(KosFlowColors.textPrimary)
+                                            .lineLimit(1)
+                                        HStack(spacing: 6) {
+                                            Text(item.bucket == .debt ? "Cicilan" : item.bucket.displayName)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(KosFlowColors.textSecondary)
+
+                                            if item.categoryId == nil || !hasCategoryTarget {
+                                                Text("• Lengkapi target")
+                                                    .font(.system(size: 11, weight: .medium))
+                                                    .foregroundStyle(KosFlowColors.accentPrimary)
+                                            }
+                                        }
+                                    }
+
+                                    Spacer()
+
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(RupiahFormatter.string(from: item.totalIdr, hidden: isBalanceHidden))
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(KosFlowColors.textPrimary)
+                                        Text(formatPercentage(bps: item.percentageBps))
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(rankAccent)
+                                    }
                                 }
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.categoryName)
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(KosFlowColors.textPrimary)
-                                        .lineLimit(1)
-                                    Text(item.bucket.displayName)
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                GeometryReader { geo in
+                                    let fillWidth = max(12, geo.size.width * min(max(progress, 0), 1))
+                                    ZStack(alignment: .leading) {
+                                        Capsule()
+                                            .fill(KosFlowColors.bgInset)
+                                        Capsule()
+                                            .fill(rankAccent)
+                                            .frame(width: fillWidth)
+                                    }
                                 }
-
-                                Spacer()
-
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(RupiahFormatter.string(from: item.totalIdr, hidden: isBalanceHidden))
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(KosFlowColors.textPrimary)
-                                    Text(formatPercentage(bps: item.percentageBps))
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(KosFlowColors.accentPrimary)
-                                }
+                                .frame(height: 6)
                             }
-
-                            GeometryReader { geo in
-                                let fillWidth = max(12, geo.size.width * min(max(progress, 0), 1))
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(KosFlowColors.bgInset)
-                                    Capsule()
-                                        .fill(KosFlowColors.accentPrimary)
-                                        .frame(width: fillWidth)
-                                }
-                            }
-                            .frame(height: 8)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 .kosFlowCard(radius: 24, padding: 18)
@@ -458,6 +669,7 @@ struct BudgetAnalyticsView: View {
 
 struct EditCategoryBudgetSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: BudgetAnalyticsViewModel
     let categories: [CategoryBudgetBreakdownDTO]
     var initialCategoryId: String? = nil
@@ -567,7 +779,10 @@ struct EditCategoryBudgetSheet: View {
         )
         isSaving = false
         if ok {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Target Disimpan",
+                message: "Anggaran kategori '\(selectedCategory.categoryName)' sebesar \(RupiahFormatter.string(from: max(0, parsedAmount))) berhasil diperbarui."
+            )
             dismiss()
         }
     }

@@ -4,11 +4,13 @@ import UIKit
 
 struct AuthView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let session: SessionViewModel
 
     @State private var viewModel = AuthViewModel()
     @State private var showEmailAuthSheet = false
-    @State private var appleCoordinator = AppleSignInCoordinator()
+    @State private var showAppleComingSoon = false
+    @State private var appleNudgeScale: CGFloat = 1.0
 
     private var topWashColors: [Color] {
         if colorScheme == .dark {
@@ -153,31 +155,43 @@ struct AuthView: View {
                             .buttonStyle(.plain)
                             .disabled(viewModel.isLoading)
 
-                            // Secondary Card: Apple
+                            // Secondary Card: Apple (Coming Soon)
                             Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                viewModel.errorMessage = nil
-                                appleCoordinator.startSignIn { result in
-                                    Task {
-                                        await viewModel.handleAppleSignInResult(result, session: session)
-                                        if session.isAuthenticated {
-                                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                                if !reduceMotion {
+                                    withAnimation(.spring(response: 0.2, dampingFraction: 0.55)) {
+                                        appleNudgeScale = 0.96
+                                    }
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                        withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) {
+                                            appleNudgeScale = 1.0
                                         }
                                     }
                                 }
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                                    showAppleComingSoon = true
+                                }
                             } label: {
                                 HStack(spacing: 10) {
-                                    if viewModel.isLoading {
-                                        ProgressView()
-                                            .tint(KosFlowColors.textPrimary)
-                                    } else {
+                                    HStack(spacing: 10) {
                                         Image(systemName: "applelogo")
                                             .font(.system(size: 17, weight: .semibold))
+                                        Text("Lanjutkan dengan Apple")
+                                            .font(.system(size: 16, weight: .semibold))
                                     }
-                                    Text("Lanjutkan dengan Apple")
-                                        .font(.system(size: 16, weight: .semibold))
+                                    .opacity(0.78)
+
+                                    Spacer(minLength: 8)
+
+                                    Text("Segera Hadir")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(KosFlowColors.bgInset))
                                 }
                                 .foregroundStyle(KosFlowColors.textPrimary)
+                                .padding(.horizontal, 18)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 54)
                                 .background(
@@ -188,9 +202,11 @@ struct AuthView: View {
                                                 .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
                                         )
                                 )
+                                .scaleEffect(appleNudgeScale)
                             }
                             .buttonStyle(.plain)
                             .disabled(viewModel.isLoading)
+                            .accessibilityHint("Fitur masuk dengan Apple segera hadir")
 
                             // Bottom Link: Register
                             Button {
@@ -222,6 +238,157 @@ struct AuthView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .sheet(isPresented: $showEmailAuthSheet) {
                 EmailAuthSheet(viewModel: viewModel, session: session)
+            }
+            .overlay {
+                if showAppleComingSoon {
+                    AppleComingSoonOverlay(
+                        onUseEmail: {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                showAppleComingSoon = false
+                            }
+                            viewModel.errorMessage = nil
+                            viewModel.mode = .login
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                                showEmailAuthSheet = true
+                            }
+                        },
+                        onDismiss: {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                showAppleComingSoon = false
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Apple Sign-In Coming Soon Overlay
+
+private struct AppleComingSoonOverlay: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let onUseEmail: () -> Void
+    let onDismiss: () -> Void
+
+    @State private var cardVisible = false
+    @State private var sealScale: CGFloat = 0.6
+    @State private var sealRotation: Double = -15
+
+    var body: some View {
+        ZStack(alignment: .center) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    Color.black.opacity(colorScheme == .dark ? 0.45 : 0.22)
+                )
+                .ignoresSafeArea()
+                .onTapGesture {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onDismiss()
+                }
+
+            if cardVisible {
+                VStack(spacing: 0) {
+                    ZStack {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 84, weight: .regular))
+                            .foregroundStyle(Color(hex: 0x0A84FF).opacity(0.16))
+                            .scaleEffect(sealScale)
+                            .rotationEffect(.degrees(sealRotation))
+
+                        Image(systemName: "applelogo")
+                            .font(.system(size: 30, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.accentPrimary)
+                            .scaleEffect(sealScale)
+                    }
+                    .frame(width: 84, height: 84)
+                    .padding(.top, 8)
+                    .padding(.bottom, 18)
+
+                    Text("Segera Hadir")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 8)
+
+                    Text("Masuk dengan Apple sedang kami siapkan. Gunakan Email untuk mengakses akun KosFlow kamu sekarang.")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 24)
+
+                    VStack(spacing: 10) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onUseEmail()
+                        } label: {
+                            Text("Lanjutkan dengan Email")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 50)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(KosFlowColors.accentPrimary)
+                                )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onDismiss()
+                        } label: {
+                            Text("Mengerti")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 40)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 24)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 32, style: .continuous)
+                        .fill(KosFlowColors.bgCard)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                        )
+                        .shadow(
+                            color: colorScheme == .light ? Color.black.opacity(0.12) : .clear,
+                            radius: 24,
+                            x: 0,
+                            y: 8
+                        )
+                )
+                .padding(.horizontal, 20)
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
+            }
+        }
+        .onAppear {
+            if reduceMotion {
+                cardVisible = true
+                sealScale = 1.0
+                sealRotation = 0
+                return
+            }
+
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+                cardVisible = true
+            }
+            withAnimation(.spring(response: 0.48, dampingFraction: 0.62).delay(0.05)) {
+                sealScale = 1.0
+                sealRotation = 0
             }
         }
     }

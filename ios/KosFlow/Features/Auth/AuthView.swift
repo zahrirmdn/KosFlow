@@ -172,26 +172,30 @@ struct AuthView: View {
                                     showAppleComingSoon = true
                                 }
                             } label: {
-                                HStack(spacing: 10) {
-                                    HStack(spacing: 10) {
+                                HStack(spacing: 8) {
+                                    HStack(spacing: 8) {
                                         Image(systemName: "applelogo")
-                                            .font(.system(size: 17, weight: .semibold))
-                                        Text("Lanjutkan dengan Apple")
                                             .font(.system(size: 16, weight: .semibold))
+                                        Text("Lanjutkan dengan Apple")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.85)
                                     }
                                     .opacity(0.78)
 
                                     Spacer(minLength: 8)
 
                                     Text("Segera Hadir")
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(.system(size: 10.5, weight: .semibold))
                                         .foregroundStyle(KosFlowColors.textSecondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
                                         .background(Capsule().fill(KosFlowColors.bgInset))
                                 }
                                 .foregroundStyle(KosFlowColors.textPrimary)
-                                .padding(.horizontal, 18)
+                                .padding(.horizontal, 14)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 54)
                                 .background(

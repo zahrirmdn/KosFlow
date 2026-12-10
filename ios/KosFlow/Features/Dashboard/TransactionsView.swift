@@ -204,7 +204,13 @@ struct CreateTransactionSheet: View {
     @State private var selectedCategoryName: String? = nil
     @State private var note: String = ""
     @State private var occurredAt: Date = Date()
+    @State private var activeDateTimePicker: DateTimePickerKind? = nil
     @State private var isSaving = false
+
+    private enum DateTimePickerKind {
+        case date
+        case time
+    }
 
     private let personalTypes: [TransactionType] = [.expense, .income]
 
@@ -350,14 +356,140 @@ struct CreateTransactionSheet: View {
             }
 
             // Tanggal & Catatan card
-            VStack(alignment: .leading, spacing: 12) {
-                DatePicker(
-                    "Tanggal & Waktu",
-                    selection: $occurredAt,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(KosFlowColors.textPrimary)
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Tanggal & Waktu")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+
+                        Spacer()
+
+                        if !Calendar.current.isDateInToday(occurredAt) || activeDateTimePicker != nil {
+                            Button("Sekarang") {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    occurredAt = Date()
+                                    activeDateTimePicker = nil
+                                }
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.accentPrimary)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                activeDateTimePicker = activeDateTimePicker == .date ? nil : .date
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(
+                                        activeDateTimePicker == .date
+                                            ? KosFlowColors.accentPrimary
+                                            : KosFlowColors.textSecondary
+                                    )
+                                Text(formattedDateLabel(occurredAt))
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 46)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(KosFlowColors.bgInset)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(
+                                                activeDateTimePicker == .date
+                                                    ? KosFlowColors.accentPrimary
+                                                    : KosFlowColors.borderSubtle,
+                                                lineWidth: activeDateTimePicker == .date ? 1.5 : 1
+                                            )
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                activeDateTimePicker = activeDateTimePicker == .time ? nil : .time
+                            }
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "clock")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(
+                                        activeDateTimePicker == .time
+                                            ? KosFlowColors.accentPrimary
+                                            : KosFlowColors.textSecondary
+                                    )
+                                Text(formattedTimeLabel(occurredAt))
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 46)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(KosFlowColors.bgInset)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(
+                                                activeDateTimePicker == .time
+                                                    ? KosFlowColors.accentPrimary
+                                                    : KosFlowColors.borderSubtle,
+                                                lineWidth: activeDateTimePicker == .time ? 1.5 : 1
+                                            )
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if activeDateTimePicker == .date {
+                        DatePicker(
+                            "",
+                            selection: $occurredAt,
+                            displayedComponents: .date
+                        )
+                        .datePickerStyle(.graphical)
+                        .labelsHidden()
+                        .tint(KosFlowColors.accentPrimary)
+                        .padding(8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(KosFlowColors.bgInset)
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                    } else if activeDateTimePicker == .time {
+                        DatePicker(
+                            "",
+                            selection: $occurredAt,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 150)
+                        .clipped()
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(KosFlowColors.bgInset)
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                    }
+                }
 
                 KosFlowFieldDivider()
 
@@ -389,6 +521,20 @@ struct CreateTransactionSheet: View {
                     ?? ""
             }
         }
+    }
+
+    private func formattedDateLabel(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "id_ID")
+        formatter.dateFormat = "EEE, d MMM yyyy"
+        return formatter.string(from: date)
+    }
+
+    private func formattedTimeLabel(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "id_ID")
+        formatter.dateFormat = "HH.mm"
+        return formatter.string(from: date)
     }
 
     private func save() async {

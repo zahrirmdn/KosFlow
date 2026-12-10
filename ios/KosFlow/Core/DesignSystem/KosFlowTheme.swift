@@ -1578,6 +1578,7 @@ struct KosFlowWalletChipSelector: View {
     let wallets: [WalletDTO]
     @Binding var selectedWalletId: String
     var includeNoneOption: String? = nil
+    var showBalance: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1601,7 +1602,7 @@ struct KosFlowWalletChipSelector: View {
                             id: wallet.id,
                             name: wallet.name,
                             icon: wallet.type.systemImage,
-                            balanceText: RupiahFormatter.string(from: wallet.balanceIdr)
+                            balanceText: showBalance ? RupiahFormatter.string(from: wallet.balanceIdr) : nil
                         )
                     }
                 }

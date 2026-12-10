@@ -109,7 +109,7 @@ private struct KosFlowFeedbackOverlayHost: View {
     @ObservedObject var center: KosFlowFeedbackCenter
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .center) {
             if let item = center.currentFeedback {
                 KosFlowFeedbackCardOverlay(
                     item: item,
@@ -173,7 +173,7 @@ private struct KosFlowFeedbackCardOverlay: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .center) {
             // Blurred Backdrop
             Rectangle()
                 .fill(.ultraThinMaterial)
@@ -186,7 +186,7 @@ private struct KosFlowFeedbackCardOverlay: View {
                     onDismiss()
                 }
 
-            // Bottom Floating Card
+            // Centered Floating Card
             if cardVisible {
                 VStack(spacing: 0) {
                     // Animated Scalloped Seal Badge
@@ -289,9 +289,8 @@ private struct KosFlowFeedbackCardOverlay: View {
                             y: 8
                         )
                 )
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .padding(.horizontal, 20)
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
         }
         .onAppear {

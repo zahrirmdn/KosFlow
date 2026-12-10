@@ -446,6 +446,13 @@ struct WalletBrandLogoView: View {
                     .clipShape(RoundedRectangle(cornerRadius: isSquareMark ? size * 0.22 : 0, style: .continuous))
                     .frame(width: slotWidth, height: size, alignment: .center)
             }
+        } else if brand.code == WalletBrandCatalog.cashCode {
+            cashBanknoteEmblem
+                .frame(
+                    width: onCardSurface ? size * 1.24 : slotWidth,
+                    height: size,
+                    alignment: .center
+                )
         } else {
             vectorEmblem
                 .frame(width: size, height: size)
@@ -454,25 +461,80 @@ struct WalletBrandLogoView: View {
     }
 
     @ViewBuilder
-    private var vectorEmblem: some View {
-        let badgeBg: Color = onCardSurface
-            ? (brand.isLightSurface ? Color.black.opacity(0.08) : Color.white.opacity(0.18))
-            : Color(hex: brand.gradientStartHex)
+    private var cashBanknoteEmblem: some View {
+        let billWidth = size * 1.14
+        let billHeight = size * 0.68
+        let cornerRadius = size * 0.16
+
+        let backFill: Color = onCardSurface
+            ? Color.white.opacity(0.32)
+            : Color(hex: 0x22C55E).opacity(0.38)
+        let frontGradient: [Color] = onCardSurface
+            ? [Color.white, Color.white.opacity(0.88)]
+            : [Color(hex: 0x22C55E), Color(hex: 0x15803D)]
+        let badgeCircleColor: Color = onCardSurface
+            ? Color(hex: 0x15803D).opacity(0.14)
+            : Color.white.opacity(0.18)
+        let rpColor: Color = onCardSurface
+            ? Color(hex: 0x15803D)
+            : Color.white
 
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
-                .fill(badgeBg)
-                .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
-                        .stroke(
-                            onCardSurface
-                                ? brand.primaryForeground.opacity(0.22)
-                                : Color.white.opacity(0.14),
-                            lineWidth: 1
-                        )
-                )
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(backFill)
+                .frame(width: billWidth, height: billHeight)
+                .rotationEffect(.degrees(-7))
+                .offset(x: size * 0.05, y: -size * 0.06)
 
-            emblemContent(foreground: brand.primaryForeground)
+            ZStack {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: frontGradient,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .stroke(
+                                onCardSurface ? Color.white.opacity(0.55) : Color(hex: 0x166534).opacity(0.22),
+                                lineWidth: 0.75
+                            )
+                    )
+
+                Circle()
+                    .fill(badgeCircleColor)
+                    .frame(width: size * 0.44, height: size * 0.44)
+
+                Text("Rp")
+                    .font(.system(size: size * 0.25, weight: .heavy, design: .rounded))
+                    .foregroundStyle(rpColor)
+                    .minimumScaleFactor(0.6)
+            }
+            .frame(width: billWidth, height: billHeight)
+            .offset(x: -size * 0.02, y: size * 0.04)
+        }
+    }
+
+    @ViewBuilder
+    private var vectorEmblem: some View {
+        if onCardSurface {
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                    .fill(brand.isLightSurface ? Color.black.opacity(0.08) : Color.white.opacity(0.18))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                            .stroke(brand.primaryForeground.opacity(0.22), lineWidth: 1)
+                    )
+
+                emblemContent(foreground: brand.primaryForeground)
+            }
+        } else {
+            let listForeground: Color = brand.code == WalletBrandCatalog.customEWalletCode
+                ? KosFlowColors.accentPrimary
+                : KosFlowColors.textSecondary
+            emblemContent(foreground: listForeground)
         }
     }
 

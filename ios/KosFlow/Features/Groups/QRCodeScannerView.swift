@@ -36,12 +36,10 @@ struct QRCodeScannerView: View {
 
                 Spacer()
 
-                if cameraState == .ready {
-                    viewfinderOverlay
-                } else if cameraState == .checking {
+                if cameraState == .checking {
                     ProgressView()
                         .tint(.white)
-                } else {
+                } else if cameraState != .ready {
                     cameraFallbackCard
                 }
 
@@ -70,7 +68,15 @@ struct QRCodeScannerView: View {
                 }
 
                 if cameraState == .ready {
-                    bottomGalleryControl
+                    VStack(spacing: 14) {
+                        Text("Arahkan kamera ke QR undangan grup KosFlow")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.90))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+
+                        bottomGalleryControl
+                    }
                 }
             }
         }
@@ -98,13 +104,25 @@ struct QRCodeScannerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
 
-                Color.black.opacity(0.45)
-                    .ignoresSafeArea()
-                    .mask(
-                        ViewfinderCutoutMask()
-                            .fill(style: FillStyle(eoFill: true))
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.45), Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-                    .allowsHitTesting(false)
+                    .frame(height: 150)
+
+                    Spacer()
+
+                    LinearGradient(
+                        colors: [Color.clear, Color.black.opacity(0.55)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 190)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             }
         } else {
             Color(hex: 0x111318)

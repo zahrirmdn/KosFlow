@@ -62,6 +62,7 @@ export const GroupBalancesResponseSchema = z
         displayName: z.string(),
         isGuest: z.boolean(),
         isActive: z.boolean(),
+        avatarUrl: z.string().nullable().optional(),
         paymentAccountInfo: z.string().nullable().optional(),
         netBalanceIdr: SignedIdrSchema,
       })

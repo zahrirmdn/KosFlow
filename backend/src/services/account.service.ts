@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { and, eq, isNotNull, ne } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
@@ -72,20 +73,35 @@ export async function getUserProfile(userId: string) {
   return user;
 }
 
-export async function updateUserProfile(
-  userId: string,
-  input: {
-    displayName?: string;
-    paymentAccountInfo?: string | null;
-    paydayDay?: number;
-  }
-) {
+export interface UpdateUserProfileInput {
+  displayName?: string;
+  phoneNumber?: string | null;
+  avatarUrl?: string | null;
+  paymentAccountInfo?: string | null;
+  paydayDay?: number;
+}
+
+/**
+ * Pure normalization helper for partial profile updates (`PATCH /api/v1/auth/me`).
+ */
+export function buildProfileUpdateFields(
+  input: UpdateUserProfileInput,
+  now: Date = new Date()
+): Partial<typeof users.$inferInsert> {
   const updates: Partial<typeof users.$inferInsert> = {
-    updatedAt: new Date(),
+    updatedAt: now,
   };
 
   if (input.displayName !== undefined) {
     updates.name = input.displayName.trim();
+  }
+  if (input.phoneNumber !== undefined) {
+    const trimmed = input.phoneNumber?.trim() ?? '';
+    updates.phoneNumber = trimmed.length > 0 ? trimmed : null;
+  }
+  if (input.avatarUrl !== undefined) {
+    const trimmed = input.avatarUrl?.trim() ?? '';
+    updates.avatarUrl = trimmed.length > 0 ? trimmed : null;
   }
   if (input.paymentAccountInfo !== undefined) {
     const trimmed = input.paymentAccountInfo?.trim() ?? '';
@@ -94,6 +110,15 @@ export async function updateUserProfile(
   if (input.paydayDay !== undefined) {
     updates.paydayDay = Math.min(Math.max(Math.trunc(input.paydayDay), 1), 28);
   }
+
+  return updates;
+}
+
+export async function updateUserProfile(
+  userId: string,
+  input: UpdateUserProfileInput
+) {
+  const updates = buildProfileUpdateFields(input);
 
   const [updated] = await db
     .update(users)
@@ -106,6 +131,60 @@ export async function updateUserProfile(
   }
 
   return updated;
+}
+
+/**
+ * Pure guard enforcing password presence (blocks Apple-only accounts) and current password match.
+ */
+export function assertPasswordChangeAllowed(
+  userHasPassword: boolean,
+  currentPasswordMatches: boolean
+): void {
+  if (!userHasPassword) {
+    throw new AppError(
+      400,
+      'PasswordNotSet',
+      'Akun yang login menggunakan Apple belum memiliki kata sandi email.'
+    );
+  }
+  if (!currentPasswordMatches) {
+    throw new AppError(401, 'InvalidCurrentPassword', 'Kata sandi saat ini tidak sesuai.');
+  }
+}
+
+export async function changeUserPassword(
+  userId: string,
+  input: { currentPassword: string; newPassword: string }
+): Promise<void> {
+  const [user] = await db
+    .select({
+      id: users.id,
+      passwordHash: users.passwordHash,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!user) {
+    throw new AppError(404, 'UserNotFound', 'Pengguna tidak ditemukan.');
+  }
+
+  if (!user.passwordHash) {
+    assertPasswordChangeAllowed(false, false);
+    return;
+  }
+
+  const matches = await bcrypt.compare(input.currentPassword, user.passwordHash);
+  assertPasswordChangeAllowed(true, matches);
+
+  const nextHash = await bcrypt.hash(input.newPassword, 12);
+  await db
+    .update(users)
+    .set({
+      passwordHash: nextHash,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, userId));
 }
 
 /**

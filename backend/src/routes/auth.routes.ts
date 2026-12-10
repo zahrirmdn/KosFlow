@@ -7,6 +7,7 @@ import { users } from '../db/schema.js';
 import { requireAuth, signAccessToken, type AppEnv } from '../middleware/auth.js';
 import { authRateLimiter } from '../middleware/rate-limit.js';
 import {
+  changeUserPassword,
   deleteUserAccount,
   getUserProfile,
   updateUserProfile,
@@ -15,6 +16,8 @@ import { AppError } from '../services/errors.js';
 import {
   AppleAuthSchema,
   AuthResponseSchema,
+  ChangePasswordResponseSchema,
+  ChangePasswordSchema,
   DeleteAccountConflictSchema,
   DeleteAccountResponseSchema,
   LoginSchema,
@@ -31,7 +34,9 @@ function serializeUser(user: typeof users.$inferSelect) {
     id: user.id,
     name: user.name,
     email: user.email,
-    avatarUrl: user.avatarUrl,
+    avatarUrl: user.avatarUrl ?? null,
+    phoneNumber: user.phoneNumber ?? null,
+    hasPassword: Boolean(user.passwordHash),
     paymentAccountInfo: user.paymentAccountInfo ?? null,
     paydayDay: user.paydayDay ?? 1,
     createdAt: user.createdAt.toISOString(),
@@ -44,6 +49,7 @@ authRoutes.use('/register', authRateLimiter);
 authRoutes.use('/login', authRateLimiter);
 authRoutes.use('/apple', authRateLimiter);
 authRoutes.use('/me', requireAuth);
+authRoutes.use('/change-password', requireAuth);
 authRoutes.use('/account', requireAuth);
 
 const registerRoute = createRoute({
@@ -333,6 +339,46 @@ authRoutes.openapi(updateMeRoute, async (c) => {
   const body = c.req.valid('json');
   const updated = await updateUserProfile(c.get('userId'), body);
   return c.json(serializeUser(updated), 200);
+});
+
+const changePasswordRoute = createRoute({
+  method: 'post',
+  path: '/change-password',
+  tags: ['Auth'],
+  summary: 'Ubah kata sandi akun yang memiliki password login',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: ChangePasswordSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Kata sandi berhasil diperbarui',
+      content: { 'application/json': { schema: ChangePasswordResponseSchema } },
+    },
+    400: {
+      description: 'Validasi gagal atau akun Apple-only tanpa kata sandi',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    401: {
+      description: 'Kata sandi saat ini salah atau tidak terautentikasi',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+authRoutes.openapi(changePasswordRoute, async (c) => {
+  const body = c.req.valid('json');
+  await changeUserPassword(c.get('userId'), body);
+  return c.json(
+    {
+      changed: true as const,
+      message: 'Kata sandi berhasil diperbarui.',
+    },
+    200
+  );
 });
 
 const deleteAccountRoute = createRoute({

@@ -89,7 +89,10 @@ Implementasi acuan: `ios/KosFlow/Intents/` & `ios/KosFlow/Core/OCR/TransferOCRPa
   - Menggunakan `SwiftData` (`@Model CachedSnapshot`) untuk menyimpan snapshot JSON terakhir per kunci (`dashboard`, `wallets`, `transactions`, `budgets:<month>`, `bills:<month>`, `goals:<month>`).
   - Saat layar dibuka, ViewModel memuat cache lokal lebih dulu agar UI tampil `< 1 detik`, lalu menyegarkan dari API di background.
   - Jika jaringan gagal sementara cache tersedia, layar tetap menampilkan data terakhir disertai banner halus `"Mode Offline — Menampilkan data terakhir"`.
-- **Pengaturan Profil (`ProfileView.swift`)**:
+- **Pengaturan & Edit Profil (`ProfileView.swift`, `EditProfileSheet`, `ChangePasswordSheet`)**:
+  - **Edit Informasi Profil (`EditProfileSheet`)**: Dibuka dengan mengetuk Kartu Akun paling atas di Tab Profil. Mendukung ubah/hapus foto profil (`PhotosPicker` & kamera jika tersedia; resize ke `256x256px` JPEG `<= 100 KB`, unggah ke R2 atau fallback otomatis ke `data:image/jpeg;base64,...`), edit **Nama Tampilan**, edit **Nomor WhatsApp (Opsional)** (`phoneNumber`), dan tampilan read-only Email berstatus `"Terhubung"`.
+  - **Avatar Profil (`KosFlowAvatarBadge`)**: Mendukung rendering foto dari URL `https://...` maupun `data:image/...;base64,...` dengan fallback inisial di Beranda, Kartu Akun Profil, dan Daftar Anggota/Saldo di `GroupDetailView`.
+  - **Ubah Kata Sandi (`ChangePasswordSheet`)**: Baris `"Ubah Kata Sandi"` (`key.fill`) di grup **Privasi & Keamanan** (hanya tampil jika `session.hasPassword == true`), memanggil `POST /api/v1/auth/change-password`.
   - **Tanggal Awal Siklus Anggaran (Gajian):** Picker `1..28` yang tersinkron ke `PATCH /api/v1/auth/me` (`paydayDay`) dan memicu refresh Beranda/Anggaran.
   - **Kunci Biometrik (`BiometricLockManager.swift`):** Memakai `LocalAuthentication` (`LAContext`) + `NSFaceIDUsageDescription` di `Info.plist`; mengunci tampilan saat app kembali dari background bila aktif.
   - **Hapus Akun (`DeleteAccountSheet`):** Konfirmasi 2-langkah memanggil `DELETE /api/v1/auth/account`, menampilkan rincian grup jika server menolak (`409`), atau membersihkan `KeychainManager` dan `OfflineCacheStore` saat sukses.

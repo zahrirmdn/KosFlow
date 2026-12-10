@@ -43,8 +43,9 @@ Status kode standar:
 | `POST` | `/api/v1/auth/register` | Publik | Ya (20 req/15m) | Registrasi `name`, `email`, `password` (min 8 char, bcrypt cost 12) → JWT |
 | `POST` | `/api/v1/auth/login` | Publik | Ya (20 req/15m) | Login `email` & `password` → JWT |
 | `POST` | `/api/v1/auth/apple` | Publik | Ya (20 req/15m) | Verifikasi `identityToken` Apple via JWKS (`jose`) + upsert user → JWT |
-| `GET` | `/api/v1/auth/me` | Bearer JWT | — | Ambil profil user saat ini (`paydayDay`, `paymentAccountInfo`) |
-| `PATCH` | `/api/v1/auth/me` | Bearer JWT | — | Perbarui `displayName`, `paymentAccountInfo`, dan `paydayDay` (`1..28`) |
+| `GET` | `/api/v1/auth/me` | Bearer JWT | — | Ambil profil user saat ini (`avatarUrl`, `phoneNumber`, `hasPassword`, `paydayDay`, `paymentAccountInfo`) |
+| `PATCH` | `/api/v1/auth/me` | Bearer JWT | — | Perbarui `displayName`, `phoneNumber`, `avatarUrl`, `paymentAccountInfo`, dan `paydayDay` (`1..28`) |
+| `POST` | `/api/v1/auth/change-password` | Bearer JWT | — | Ubah kata sandi akun email (`currentPassword`, `newPassword`; ditolak `400` untuk akun Apple-only) |
 | `DELETE` | `/api/v1/auth/account` | Bearer JWT | — | Hapus akun mandiri; ditolak `409` jika masih ada utang/piutang grup aktif |
 
 ### B. Wallets (`backend/src/routes/wallets.routes.ts`)
@@ -223,8 +224,12 @@ Status kode standar:
 - **Request `POST /api/v1/goals/:id/contribute`:** `{ amountIdr, walletId?: "<uuid>" | null, note?: "..." }` (menyertakan header `Idempotency-Key: <uuid>`).
 - **Response `POST 201` (atau `200` jika `idempotentReplay: true`):** `{ goal, contribution, transaction, walletBalanceIdr, idempotentReplay }`.
 
-### 3.5 Endpoint v2.0 (`auth/me`, `auth/account`, `uploads/presign`)
-- **`PATCH /api/v1/auth/me`**: `{ displayName?, paymentAccountInfo?, paydayDay? }` (`paydayDay` `1..28`) → `{ user }`.
+### 3.5 Endpoint v2.0–v2.2 (`auth/me`, `auth/change-password`, `auth/account`, `uploads/presign`)
+- **Objek `user` (`register`, `login`, `apple`, `GET /auth/me`, `PATCH /auth/me`)**:
+  - Menyertakan `avatarUrl?: string | null`, `phoneNumber?: string | null`, `hasPassword: boolean`, `paymentAccountInfo?: string | null`, `paydayDay: number`.
+- **`PATCH /api/v1/auth/me`**: `{ displayName?, phoneNumber?: string | null, avatarUrl?: string | null, paymentAccountInfo?, paydayDay? }` (`paydayDay` `1..28`; `avatarUrl` menerima `null`, URL `https://...`, atau `data:image/jpeg;base64,...` maks `160.000` karakter) → `{ user }`.
+- **`POST /api/v1/auth/change-password`**: `{ currentPassword, newPassword }` (`newPassword` min 8 karakter, kombinasi huruf & angka) → `200 { changed: true, message }` (`400` jika akun Apple tanpa password, `401` jika `currentPassword` salah).
+- **`GET /api/v1/groups/:id/balances`**: Setiap item pada `memberBalances` turut menyertakan `avatarUrl?: string | null` milik anggota grup aktif agar foto profil muncul di daftar anggota grup.
 - **`DELETE /api/v1/auth/account`**: Mengembalikan `200 { deleted: true }` jika semua grup lunas (`Rp0`), atau `409` `{ error: "UnsettledGroupBalance", message: "...", unsettledGroups: [...] }`.
 - **`POST /api/v1/uploads/presign`**: `{ contentType, sizeBytes, filename? }` (`<= 512000` bytes) → `{ uploadUrl, objectKey, publicUrl?, expiresInSeconds }` atau `503 StorageNotConfigured` bila `R2_*` belum dikonfigurasi.
 

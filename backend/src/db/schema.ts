@@ -71,6 +71,7 @@ export const users = pgTable(
     passwordHash: text('password_hash'),
     appleSub: text('apple_sub').unique(),
     avatarUrl: text('avatar_url'),
+    phoneNumber: text('phone_number'),
     paydayDay: integer('payday_day').notNull().default(1),
     paymentAccountInfo: text('payment_account_info'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

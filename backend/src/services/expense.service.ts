@@ -776,6 +776,7 @@ export interface MemberBalanceSummary {
   displayName: string;
   isGuest: boolean;
   isActive: boolean;
+  avatarUrl?: string | null;
   paymentAccountInfo?: string | null;
   netBalanceIdr: number;
 }
@@ -946,19 +947,24 @@ export async function getSimplifiedGroupDebts(
     new Set(members.map((m) => m.userId).filter((id): id is string => Boolean(id)))
   );
   if (memberUserIds.length > 0) {
-    const userAccounts = await executor
-      .select({ id: users.id, paymentAccountInfo: users.paymentAccountInfo })
+    const userProfiles = await executor
+      .select({
+        id: users.id,
+        avatarUrl: users.avatarUrl,
+        paymentAccountInfo: users.paymentAccountInfo,
+      })
       .from(users)
       .where(inArray(users.id, memberUserIds));
-    const accountByUserId = new Map(userAccounts.map((u) => [u.id, u.paymentAccountInfo ?? null]));
+    const profileByUserId = new Map(userProfiles.map((u) => [u.id, u]));
 
     for (const balance of debtsResult.memberBalances) {
-      balance.paymentAccountInfo = balance.userId
-        ? (accountByUserId.get(balance.userId) ?? null)
-        : null;
+      const profile = balance.userId ? profileByUserId.get(balance.userId) : undefined;
+      balance.avatarUrl = profile?.avatarUrl ?? null;
+      balance.paymentAccountInfo = profile?.paymentAccountInfo ?? null;
     }
   } else {
     for (const balance of debtsResult.memberBalances) {
+      balance.avatarUrl = null;
       balance.paymentAccountInfo = null;
     }
   }

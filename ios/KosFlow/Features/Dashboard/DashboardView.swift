@@ -866,16 +866,37 @@ struct PendingNotificationsSheet: View {
 
 struct QuickVerifyOCRSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
+
     let wallets: [WalletDTO]
 
+    @State private var sheetDetent: PresentationDetent = .height(510)
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedPreviewImage: UIImage?
     @State private var ocrExtractedAmountIdr: Int64?
     @State private var ocrRawSnippet: String?
     @State private var matches: [MatchCandidateItemDTO] = []
     @State private var selectedWalletId: String = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var successMessage: String?
+
+    @State private var cardEntered = false
+    @State private var sealScale: CGFloat = 0.65
+    @State private var sealRotation: Double = -14
+    @State private var isBreathing = false
+    @State private var laserProgress: CGFloat = 0
+    @State private var resultGlyphTrim: CGFloat = 0
+    @State private var showMatchesAnimated = false
+
+    private var ctaBackground: Color {
+        colorScheme == .dark ? Color(hex: 0xF4F4F6) : Color(hex: 0x1C1F26)
+    }
+
+    private var ctaForeground: Color {
+        colorScheme == .dark ? Color(hex: 0x111318) : Color.white
+    }
 
     var body: some View {
         KosFlowSheetScaffold(
@@ -883,102 +904,86 @@ struct QuickVerifyOCRSheet: View {
             onClose: { dismiss() },
             errorMessage: errorMessage
         ) {
-            if let successMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(KosFlowColors.semanticSuccess)
-                    Text(successMessage)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textPrimary)
+            Group {
+                if isLoading {
+                    scanningStageCard
+                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                } else if let ocrExtractedAmountIdr {
+                    detectedResultCard(amountIdr: ocrExtractedAmountIdr)
+                        .transition(.scale(scale: 0.94).combined(with: .opacity))
+                } else {
+                    idleHeroCard
+                        .transition(.scale(scale: 0.94).combined(with: .opacity))
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(KosFlowColors.semanticSuccess.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            .animation(.spring(response: 0.38, dampingFraction: 0.84), value: isLoading)
+            .animation(.spring(response: 0.38, dampingFraction: 0.84), value: ocrExtractedAmountIdr != nil)
 
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Verifikasi Bukti Transfer")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                Text("Pilih screenshot mutasi/transfer untuk mencocokkan pelunasan pending secara otomatis.")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-
-                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                    Label("Pilih Screenshot Bukti Transfer", systemImage: "doc.text.viewfinder")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(KosFlowColors.accentPrimary)
-                        .clipShape(Capsule())
-                }
-
-                if let ocrExtractedAmountIdr {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Nominal Terdeteksi: \(RupiahFormatter.string(from: ocrExtractedAmountIdr))")
-                            .font(.system(size: 14, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(KosFlowColors.accentPrimary)
-                        if let ocrRawSnippet {
-                            Text(ocrRawSnippet)
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundStyle(KosFlowColors.textSecondary)
-                                .lineLimit(2)
+            if !isLoading, ocrExtractedAmountIdr != nil {
+                if matches.isEmpty {
+                    KosFlowEmptyStateCard(
+                        icon: "magnifyingglass",
+                        title: "Belum Ada Tagihan Cocok",
+                        message: "Tidak ditemukan pelunasan pending yang cocok dengan nominal tersebut."
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Pelunasan Cocok")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textPrimary)
+                            Spacer()
+                            Text("\(matches.count) ditemukan")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(KosFlowColors.accentPrimary)
                         }
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(KosFlowColors.bgInset)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-            }
-            .kosFlowCard(radius: 20, padding: 18)
 
-            if isLoading {
-                ProgressView("Memindai dan mencocokkan nominal...")
-                    .frame(maxWidth: .infinity)
-                    .padding()
-            } else if ocrExtractedAmountIdr != nil && matches.isEmpty {
-                KosFlowEmptyStateCard(
-                    icon: "magnifyingglass",
-                    title: "Belum Ada Tagihan Cocok",
-                    message: "Tidak ditemukan pelunasan pending yang cocok dengan nominal tersebut."
-                )
-            } else {
-                ForEach(matches) { candidate in
-                    KosFlowRichStatusCard(
-                        icon: "checkmark.seal.fill",
-                        iconTint: candidate.exactMatch ? KosFlowColors.accentPrimary : KosFlowColors.semanticWarning,
-                        iconBackground: (candidate.exactMatch ? KosFlowColors.accentPrimary : KosFlowColors.semanticWarning).opacity(0.14),
-                        title: "\(candidate.fromDisplayName) ke \(candidate.toDisplayName)",
-                        subtitle: candidate.exactMatch ? "Nominal cocok persis" : "Selisih \(RupiahFormatter.string(from: candidate.amountDiffIdr))",
-                        amountText: RupiahFormatter.string(from: candidate.settlement.amountIdr),
-                        dateText: KosFlowDateHelper.shortDate(from: candidate.settlement.createdAt),
-                        footerLeftText: candidate.groupName
-                    ) {
-                        if candidate.viewerRole == .creditor {
-                            Button("Konfirmasi") {
-                                Task { await confirmCandidate(candidate.settlement.id) }
+                        ForEach(Array(matches.enumerated()), id: \.element.id) { index, candidate in
+                            KosFlowRichStatusCard(
+                                icon: "checkmark.seal.fill",
+                                iconTint: candidate.exactMatch ? KosFlowColors.accentPrimary : KosFlowColors.semanticWarning,
+                                iconBackground: (candidate.exactMatch ? KosFlowColors.accentPrimary : KosFlowColors.semanticWarning).opacity(0.14),
+                                title: "\(candidate.fromDisplayName) ke \(candidate.toDisplayName)",
+                                subtitle: candidate.exactMatch ? "Nominal cocok persis" : "Selisih \(RupiahFormatter.string(from: candidate.amountDiffIdr))",
+                                amountText: RupiahFormatter.string(from: candidate.settlement.amountIdr),
+                                dateText: KosFlowDateHelper.shortDate(from: candidate.settlement.createdAt),
+                                footerLeftText: candidate.groupName
+                            ) {
+                                if candidate.viewerRole == .creditor {
+                                    Button("Konfirmasi") {
+                                        Task { await confirmCandidate(candidate) }
+                                    }
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Color.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(KosFlowColors.accentPrimary)
+                                    .clipShape(Capsule())
+                                } else {
+                                    Text("Menunggu Konfirmasi")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.semanticWarning)
+                                }
                             }
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(KosFlowColors.accentPrimary)
-                            .clipShape(Capsule())
-                        } else {
-                            Text("Menunggu Konfirmasi")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(KosFlowColors.semanticWarning)
+                            .opacity(showMatchesAnimated ? 1 : 0)
+                            .offset(y: showMatchesAnimated ? 0 : 12)
+                            .animation(
+                                reduceMotion
+                                    ? .none
+                                    : .spring(response: 0.36, dampingFraction: 0.84).delay(Double(index) * 0.06),
+                                value: showMatchesAnimated
+                            )
                         }
                     }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }
+        .presentationDetents([.height(510), .large], selection: $sheetDetent)
         .onAppear {
             selectedWalletId = wallets.first(where: { $0.isDefault })?.id ?? wallets.first?.id ?? ""
+            startIdleEntranceAnimation()
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
@@ -986,10 +991,285 @@ struct QuickVerifyOCRSheet: View {
         }
     }
 
+    // MARK: - Idle Stage Card (Popup-Inspired Tactile Animation)
+
+    private var idleHeroCard: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Image(systemName: "seal.fill")
+                    .font(.system(size: 92, weight: .regular))
+                    .foregroundStyle(KosFlowColors.accentPrimary.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                    .scaleEffect(sealScale * (isBreathing && !reduceMotion ? 1.04 : 1.0))
+                    .rotationEffect(.degrees(sealRotation))
+
+                QuickVerifyViewfinderBox(laserProgress: laserProgress)
+                    .frame(width: 44, height: 44)
+            }
+            .frame(width: 96, height: 96)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+
+            Text("Verifikasi Bukti Transfer")
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 6)
+
+            Text("Pilih screenshot mutasi atau transfer untuk mencocokkan pelunasan pending secara otomatis.")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(KosFlowColors.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 18)
+
+            HStack(spacing: 6) {
+                quickVerifyStepPill(number: "1", label: "Pilih Foto")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textTertiary)
+                quickVerifyStepPill(number: "2", label: "Pindai OCR")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textTertiary)
+                quickVerifyStepPill(number: "3", label: "Cocokkan")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(KosFlowColors.bgInset)
+            )
+            .padding(.bottom, 18)
+
+            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.text.viewfinder")
+                        .font(.system(size: 16, weight: .semibold))
+                    Text("Pilih Screenshot Bukti Transfer")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(ctaForeground)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(ctaBackground)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 22)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(KosFlowColors.bgCard)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                )
+                .shadow(
+                    color: colorScheme == .light ? Color.black.opacity(0.06) : .clear,
+                    radius: 18,
+                    x: 0,
+                    y: 6
+                )
+        )
+        .scaleEffect(cardEntered ? 1.0 : 0.94)
+        .opacity(cardEntered ? 1.0 : 0.0)
+    }
+
+    private func quickVerifyStepPill(number: String, label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(number)
+                .font(.system(size: 10, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(KosFlowColors.accentPrimary)
+                .frame(width: 16, height: 16)
+                .background(KosFlowColors.accentPrimary.opacity(0.14))
+                .clipShape(Circle())
+
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(KosFlowColors.textSecondary)
+                .lineLimit(1)
+        }
+    }
+
+    // MARK: - Scanning Stage Card (Laser Beam Over Preview)
+
+    private var scanningStageCard: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                if let selectedPreviewImage {
+                    Image(uiImage: selectedPreviewImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 190)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(Color.black.opacity(0.18))
+                        )
+                } else {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(KosFlowColors.bgInset)
+                        .frame(height: 190)
+                }
+
+                QuickVerifySweepOverlay(laserProgress: laserProgress)
+                    .frame(height: 190)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+
+            HStack(spacing: 10) {
+                ProgressView()
+                    .tint(KosFlowColors.accentPrimary)
+                Text("Memindai dan mencocokkan nominal...")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+            }
+        }
+        .kosFlowCard(radius: 26, padding: 18)
+    }
+
+    // MARK: - Result Stage Card
+
+    private func detectedResultCard(amountIdr: Int64) -> some View {
+        let hasMatches = !matches.isEmpty
+        let sealBg = hasMatches
+            ? (colorScheme == .dark ? Color(hex: 0x22C55E).opacity(0.22) : Color(hex: 0xD9F99D))
+            : KosFlowColors.accentPrimary.opacity(colorScheme == .dark ? 0.22 : 0.14)
+        let glyphTint = hasMatches
+            ? (colorScheme == .dark ? Color(hex: 0x4ADE80) : Color(hex: 0x15803D))
+            : KosFlowColors.accentPrimary
+
+        return VStack(spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
+                ZStack {
+                    Image(systemName: "seal.fill")
+                        .font(.system(size: 56, weight: .regular))
+                        .foregroundStyle(sealBg)
+                        .scaleEffect(sealScale)
+                        .rotationEffect(.degrees(sealRotation))
+
+                    QuickVerifyCheckmarkShape()
+                        .trim(from: 0, to: resultGlyphTrim)
+                        .stroke(
+                            glyphTint,
+                            style: StrokeStyle(lineWidth: 3.4, lineCap: .round, lineJoin: .round)
+                        )
+                        .frame(width: 24, height: 24)
+                }
+                .frame(width: 58, height: 58)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Nominal Terdeteksi")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                    Text(RupiahFormatter.string(from: amountIdr))
+                        .font(.system(size: 24, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+
+                Spacer()
+
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Text("Pindai Ulang")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.accentPrimary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(KosFlowColors.accentPrimary.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let ocrRawSnippet, !ocrRawSnippet.isEmpty {
+                Text(ocrRawSnippet)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(KosFlowColors.bgInset)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .kosFlowCard(radius: 24, padding: 18)
+    }
+
+    // MARK: - Animation Helpers
+
+    private func startIdleEntranceAnimation() {
+        if reduceMotion {
+            cardEntered = true
+            sealScale = 1.0
+            sealRotation = 0
+            laserProgress = 0.5
+            return
+        }
+
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.80)) {
+            cardEntered = true
+            sealScale = 1.0
+            sealRotation = 0
+        }
+        withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true).delay(0.35)) {
+            isBreathing = true
+        }
+        withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true).delay(0.20)) {
+            laserProgress = 1.0
+        }
+    }
+
+    private func triggerResultPopAnimation() {
+        resultGlyphTrim = 0
+        showMatchesAnimated = false
+        if reduceMotion {
+            sealScale = 1.0
+            sealRotation = 0
+            resultGlyphTrim = 1.0
+            showMatchesAnimated = true
+            return
+        }
+
+        sealScale = 0.65
+        sealRotation = -16
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+            sealScale = 1.0
+            sealRotation = 0
+        }
+        withAnimation(.easeOut(duration: 0.28).delay(0.10)) {
+            resultGlyphTrim = 1.0
+        }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84).delay(0.12)) {
+            showMatchesAnimated = true
+        }
+    }
+
+    // MARK: - Actions
+
     private func scanPhoto(_ item: PhotosPickerItem) async {
         errorMessage = nil
-        successMessage = nil
+        ocrExtractedAmountIdr = nil
+        matches = []
+        showMatchesAnimated = false
         isLoading = true
+
+        if !reduceMotion {
+            laserProgress = 0
+            withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                laserProgress = 1.0
+            }
+        }
         defer { isLoading = false }
 
         do {
@@ -997,41 +1277,164 @@ struct QuickVerifyOCRSheet: View {
                 errorMessage = "Gagal memuat gambar bukti transfer."
                 return
             }
-            let parsed = try await TransferOCRParser.parse(imageData: data)
-            ocrExtractedAmountIdr = parsed.extractedAmountIdr
-            ocrRawSnippet = parsed.rawSnippet
-
             if let uiImage = UIImage(data: data) {
+                selectedPreviewImage = uiImage
                 Task {
                     _ = await ImageUploadService.shared.uploadReceiptImage(uiImage)
                 }
             }
 
+            let parsed = try await TransferOCRParser.parse(imageData: data)
+            ocrExtractedAmountIdr = parsed.extractedAmountIdr
+            ocrRawSnippet = parsed.rawSnippet
+
             let response = try await APIClient.shared.matchSettlementCandidates(
                 amountIdr: parsed.extractedAmountIdr
             )
             matches = response.exactMatches + response.nearMatches
+
+            UINotificationFeedbackGenerator().notificationOccurred(matches.isEmpty ? .warning : .success)
+            withAnimation(.spring(response: 0.40, dampingFraction: 0.84)) {
+                sheetDetent = .large
+            }
+            triggerResultPopAnimation()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func confirmCandidate(_ settlementId: String) async {
+    private func confirmCandidate(_ candidate: MatchCandidateItemDTO) async {
         errorMessage = nil
         isLoading = true
         defer { isLoading = false }
 
         do {
             _ = try await APIClient.shared.confirmSettlement(
-                settlementId: settlementId,
+                settlementId: candidate.settlement.id,
                 toWalletId: selectedWalletId.isEmpty ? nil : selectedWalletId
             )
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            matches.removeAll { $0.settlement.id == settlementId }
-            successMessage = "Pelunasan berhasil dikonfirmasi."
+            matches.removeAll { $0.settlement.id == candidate.settlement.id }
+            feedbackCenter.showSuccess(
+                title: "Pelunasan Dikonfirmasi",
+                message: "Transfer dari \(candidate.fromDisplayName) sebesar \(RupiahFormatter.string(from: candidate.settlement.amountIdr)) telah dicatat."
+            )
+            dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Quick Verify Animation Primitives
+
+private struct QuickVerifyViewfinderBox: View {
+    let laserProgress: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let beamY = max(6, min(h - 6, 6 + (h - 12) * laserProgress))
+
+            ZStack {
+                QuickVerifyCornerBracketsShape()
+                    .stroke(
+                        KosFlowColors.accentPrimary,
+                        style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round)
+                    )
+
+                Image(systemName: "doc.text")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+
+                Capsule()
+                    .fill(KosFlowColors.accentPrimary)
+                    .frame(width: w - 10, height: 2.5)
+                    .position(x: w / 2, y: beamY)
+            }
+        }
+    }
+}
+
+private struct QuickVerifySweepOverlay: View {
+    let laserProgress: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            let beamY = max(8, min(h - 8, 8 + (h - 16) * laserProgress))
+
+            ZStack {
+                QuickVerifyCornerBracketsShape()
+                    .stroke(
+                        KosFlowColors.accentPrimary,
+                        style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+                    )
+                    .padding(14)
+
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        colors: [
+                            KosFlowColors.accentPrimary.opacity(0.0),
+                            KosFlowColors.accentPrimary.opacity(0.26),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 28)
+
+                    Rectangle()
+                        .fill(KosFlowColors.accentPrimary)
+                        .frame(height: 2.5)
+                }
+                .position(x: geo.size.width / 2, y: beamY - 14)
+            }
+        }
+    }
+}
+
+private struct QuickVerifyCornerBracketsShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let len = min(rect.width, rect.height) * 0.28
+        let minX = rect.minX
+        let maxX = rect.maxX
+        let minY = rect.minY
+        let maxY = rect.maxY
+
+        // Top-left
+        p.move(to: CGPoint(x: minX, y: minY + len))
+        p.addLine(to: CGPoint(x: minX, y: minY))
+        p.addLine(to: CGPoint(x: minX + len, y: minY))
+
+        // Top-right
+        p.move(to: CGPoint(x: maxX - len, y: minY))
+        p.addLine(to: CGPoint(x: maxX, y: minY))
+        p.addLine(to: CGPoint(x: maxX, y: minY + len))
+
+        // Bottom-right
+        p.move(to: CGPoint(x: maxX, y: maxY - len))
+        p.addLine(to: CGPoint(x: maxX, y: maxY))
+        p.addLine(to: CGPoint(x: maxX - len, y: maxY))
+
+        // Bottom-left
+        p.move(to: CGPoint(x: minX + len, y: maxY))
+        p.addLine(to: CGPoint(x: minX, y: maxY))
+        p.addLine(to: CGPoint(x: minX, y: maxY - len))
+
+        return p
+    }
+}
+
+private struct QuickVerifyCheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        path.move(to: CGPoint(x: w * 0.20, y: h * 0.52))
+        path.addLine(to: CGPoint(x: w * 0.42, y: h * 0.74))
+        path.addLine(to: CGPoint(x: w * 0.80, y: h * 0.28))
+        return path
     }
 }
 

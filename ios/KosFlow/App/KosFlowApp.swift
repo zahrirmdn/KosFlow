@@ -92,6 +92,7 @@ private enum MainTabSelection: Hashable {
 }
 
 struct MainTabView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let session: SessionViewModel
     @Binding var pendingJoinInviteCode: String?
 
@@ -196,8 +197,21 @@ struct MainTabView: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(KosFlowColors.accentPrimary)
+                    .fill(
+                        LinearGradient(
+                            colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                     .frame(width: 58, height: 58)
+                    .overlay(
+                        Circle()
+                            .stroke(
+                                colorScheme == .dark ? Color.white.opacity(0.16) : Color.clear,
+                                lineWidth: 1
+                            )
+                    )
 
                 Image(systemName: "qrcode.viewfinder")
                     .font(.system(size: 24, weight: .semibold))
@@ -208,7 +222,7 @@ struct MainTabView: View {
                     .stroke(KosFlowColors.bgCanvas, lineWidth: 3)
             )
             .shadow(
-                color: Color(hex: 0x0A84FF).opacity(0.30),
+                color: colorScheme == .light ? Color.black.opacity(0.24) : .clear,
                 radius: 12,
                 x: 0,
                 y: 6

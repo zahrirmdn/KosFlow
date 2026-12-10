@@ -16,7 +16,7 @@ struct DashboardView: View {
     @State private var showShareWASheet = false
     @State private var showBudgetLimitSheet = false
     @State private var showPendingSheet = false
-    @State private var showQuickVerifySheet = false
+    @State private var showQuickScanExpenseSheet = false
     @State private var showActiveDebtsSheet = false
     @State private var billToPay: RecurringBillDTO?
     @State private var selectedPersonalTx: TransactionDTO?
@@ -161,10 +161,15 @@ struct DashboardView: View {
             }) {
                 PendingNotificationsSheet(viewModel: viewModel)
             }
-            .sheet(isPresented: $showQuickVerifySheet, onDismiss: {
+            .sheet(isPresented: $showQuickScanExpenseSheet, onDismiss: {
                 Task { await viewModel.load() }
             }) {
-                QuickVerifyOCRSheet(wallets: viewModel.wallets)
+                QuickScanExpenseSheet(
+                    wallets: viewModel.wallets,
+                    initialCategories: viewModel.budgetsSummary?.categories ?? []
+                ) {
+                    Task { await viewModel.load() }
+                }
             }
             .sheet(isPresented: $showActiveDebtsSheet, onDismiss: {
                 Task { await viewModel.load() }
@@ -231,10 +236,10 @@ struct DashboardView: View {
 
             HStack(spacing: 10) {
                 KosFlowCircleIconButton(
-                    systemImage: "qrcode.viewfinder",
-                    accessibilityLabel: "Verifikasi cepat bukti transfer"
+                    systemImage: "doc.viewfinder",
+                    accessibilityLabel: "Scan struk pengeluaran"
                 ) {
-                    showQuickVerifySheet = true
+                    showQuickScanExpenseSheet = true
                 }
 
                 KosFlowCircleIconButton(

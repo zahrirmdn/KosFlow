@@ -32,6 +32,22 @@ struct ScannedReceiptResult: Sendable {
     let detectedTotalIdr: Int64
 }
 
+enum ExpenseCategorySuggestion: String, Sendable {
+    case foodAndDrink
+    case transport
+    case shopping
+    case bills
+    case other
+}
+
+struct PersonalReceiptScanResult: Sendable {
+    let merchantName: String?
+    let detectedTotalIdr: Int64
+    let items: [ScannedReceiptItem]
+    let suggestedCategory: ExpenseCategorySuggestion
+    let rawLines: [String]
+}
+
 enum ReceiptItemScanError: LocalizedError, Sendable {
     case invalidImageData
     case noItemsDetected
@@ -129,6 +145,173 @@ enum ReceiptItemScanner {
         let resolvedTotal = explicitTotalIdr > 0 ? explicitTotalIdr : itemsSum
 
         return ScannedReceiptResult(items: items, detectedTotalIdr: resolvedTotal)
+    }
+
+    /// Scans a receipt or QRIS / m-banking screenshot for quick personal expense entry:
+    /// extracts itemized lines, best total amount, likely merchant name, and category suggestion.
+    static func scanPersonalExpense(imageData: Data) async throws -> PersonalReceiptScanResult {
+        guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {
+            throw ReceiptItemScanError.invalidImageData
+        }
+
+        let boxes = try await recognizeBoxes(from: cgImage)
+        let rows = clusterObservationsIntoRows(boxes)
+        let itemized = parseClusteredRows(rows)
+        let transferFallback = try? TransferOCRParser.parseLines(rows)
+
+        let resolvedTotal: Int64
+        if itemized.items.isEmpty {
+            resolvedTotal = transferFallback?.extractedAmountIdr ?? itemized.detectedTotalIdr
+        } else if itemized.detectedTotalIdr > 0 {
+            resolvedTotal = itemized.detectedTotalIdr
+        } else {
+            resolvedTotal = transferFallback?.extractedAmountIdr ?? 0
+        }
+
+        let merchant = detectMerchantName(from: rows)
+        let suggestion = suggestCategory(merchantName: merchant, rows: rows)
+
+        return PersonalReceiptScanResult(
+            merchantName: merchant,
+            detectedTotalIdr: resolvedTotal,
+            items: itemized.items,
+            suggestedCategory: suggestion,
+            rawLines: rows
+        )
+    }
+
+    static func detectMerchantName(from rows: [String]) -> String? {
+        let ignoredHeaders: [String] = [
+            "pembayaran berhasil", "transaksi berhasil", "transfer berhasil", "berhasil",
+            "sukses", "receipt", "struk", "nota", "invoice", "salinan", "copy",
+            "selamat datang", "welcome", "terima kasih", "thank you", "qris",
+            "rincian transaksi", "detail transaksi", "bukti transaksi", "bukti bayar",
+            "nominal", "total bayar", "total", "subtotal", "jumlah", "tanggal", "waktu",
+        ]
+
+        for rawLine in rows.prefix(8) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 3 else { continue }
+            let lower = trimmed.lowercased()
+
+            // Check explicit merchant labels like "Merchant: Kopi Kenangan" or "Bayar ke Warung Mba Yanti"
+            for prefix in ["merchant:", "merchant ", "kepada:", "kepada ", "penerima:", "bayar ke ", "toko "] {
+                if lower.hasPrefix(prefix) {
+                    let rest = String(trimmed.dropFirst(prefix.count))
+                        .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+                    if rest.count >= 2 && rest.rangeOfCharacter(from: .letters) != nil {
+                        return String(rest.prefix(42))
+                    }
+                }
+            }
+
+            if ignoredHeaders.contains(where: { lower == $0 || lower.hasPrefix($0 + " ") }) {
+                continue
+            }
+
+            // Skip currency amounts, timestamps, dates, status bars, phone numbers
+            if lower.hasPrefix("rp") || lower.hasPrefix("idr") { continue }
+            if lower.range(of: #"^\d{1,2}[:.]\d{2}"#, options: .regularExpression) != nil { continue }
+            if lower.range(of: #"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}"#, options: .regularExpression) != nil { continue }
+            if lower.contains("telp") || lower.contains("npwp") || lower.hasPrefix("+62") || lower.hasPrefix("08") {
+                continue
+            }
+            if trimmed.rangeOfCharacter(from: .letters) == nil { continue }
+
+            // Strip any trailing price if the top line accidentally merged with a number
+            let candidate: String
+            if let (nameOnly, _) = extractTrailingRupiah(from: trimmed) {
+                candidate = cleanItemName(nameOnly)
+            } else {
+                candidate = trimmed.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+            }
+
+            if candidate.count >= 3 && candidate.rangeOfCharacter(from: .letters) != nil {
+                return String(candidate.prefix(42))
+            }
+        }
+        return nil
+    }
+
+    static func suggestCategory(merchantName: String?, rows: [String]) -> ExpenseCategorySuggestion {
+        let corpus = ([merchantName ?? ""] + rows.prefix(24))
+            .joined(separator: " ")
+            .lowercased()
+
+        let foodKeywords = [
+            "kopi", "coffee", "cafe", "kafe", "resto", "restoran", "warung", "warteg",
+            "rumah makan", "bakso", "mie", "ayam", "nasi", "soto", "sate", "boba",
+            "tea", "minum", "makan", "food", "kitchen", "bakery", "roti", "kenangan",
+            "janji jiwa", "fore", "starbucks", "kfc", "mcd", "hokben", "solaria",
+            "mixue", "geprek", "gofood", "grabfood", "shopeefood", "es teh", "snack",
+        ]
+        if foodKeywords.contains(where: { corpus.contains($0) }) {
+            return .foodAndDrink
+        }
+
+        let transportKeywords = [
+            "grab", "gojek", "goride", "gocar", "maxim", "indrive", "pertamina", "spbu",
+            "bensin", "bbm", "shell", "parkir", "parking", "tol", "toll", "kai",
+            "commuter", "krl", "mrt", "lrt", "transjakarta", "bluebird", "mypertamina",
+        ]
+        if transportKeywords.contains(where: { corpus.contains($0) }) {
+            return .transport
+        }
+
+        let shoppingKeywords = [
+            "indomaret", "alfamart", "alfamidi", "superindo", "hypermart", "carrefour",
+            "transmart", "lotte", "familymart", "lawson", "circle k", "apotek",
+            "kimia farma", "guardian", "watson", "tokopedia", "shopee", "lazada",
+            "blibli", "uniqlo", "miniso", "mr diy", "mr.diy", "belanja",
+        ]
+        if shoppingKeywords.contains(where: { corpus.contains($0) }) {
+            return .shopping
+        }
+
+        let billKeywords = [
+            "pln", "listrik", "token", "pdam", "wifi", "indihome", "biznet",
+            "myrepublic", "firstmedia", "pulsa", "paket data", "kuota", "telkomsel",
+            "indosat", "xl axiata", "smartfren", "bpjs", "tagihan", "cicilan", "iuran",
+        ]
+        if billKeywords.contains(where: { corpus.contains($0) }) {
+            return .bills
+        }
+
+        return .other
+    }
+
+    static func matchCategory(
+        suggestion: ExpenseCategorySuggestion,
+        in categories: [CategoryBudgetBreakdownDTO]
+    ) -> CategoryBudgetBreakdownDTO? {
+        guard !categories.isEmpty else { return nil }
+        let searchTerms: [String]
+        switch suggestion {
+        case .foodAndDrink:
+            searchTerms = ["makan", "minum", "food", "kuliner"]
+        case .transport:
+            searchTerms = ["transport", "ojek", "bensin"]
+        case .shopping:
+            searchTerms = ["belanja", "shopping", "kebutuhan"]
+        case .bills:
+            if let billBucketMatch = categories.first(where: { $0.bucket == .bill }) {
+                return billBucketMatch
+            }
+            searchTerms = ["tagihan", "utilitas", "listrik", "sewa", "kos"]
+        case .other:
+            return categories.first(where: { $0.categoryName.lowercased().contains("lain") }) ?? categories.first
+        }
+
+        if let matched = categories.first(where: { cat in
+            let lower = cat.categoryName.lowercased()
+            return searchTerms.contains(where: { lower.contains($0) })
+        }) {
+            return matched
+        }
+
+        return categories.first
     }
 
     // MARK: - Vision Bounding Box Row Clustering

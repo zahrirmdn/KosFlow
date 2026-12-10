@@ -19,40 +19,36 @@ const SAMPLE_CATEGORIES: CategoryInput[] = [
 ];
 
 describe('computeRolloverBalanceIdr', () => {
-  it('menghitung saldo awal bulan dengan membalikkan mutasi income, expense/group_split, dan settlement sejak awal bulan', () => {
-    // Misal saldo awal 1 Des = Rp1.000.000
-    // Selama Des:
-    // - Income +2.500.000 -> saldo 3.500.000
-    // - Talangan group_split keluar dompet -150.000 -> saldo 3.350.000
-    // - Transfer antar dompet sendiri 500.000 -> saldo tetap 3.350.000
-    // - Pelunasan masuk ke dompet +100.000 -> saldo saat ini 3.450.000
+  it('mengembalikan 0 untuk akun baru tanpa transaksi historis sebelum awal periode', () => {
     const rollover = computeRolloverBalanceIdr({
-      currentTotalWalletBalanceIdr: 3_450_000,
-      activeWalletIds: new Set(['w-bca', 'w-gopay']),
-      transactionsSinceMonthStart: [
-        { type: 'income', totalAmountIdr: 2_500_000 },
-        { type: 'group_split', totalAmountIdr: 150_000 },
-        { type: 'transfer', totalAmountIdr: 500_000 },
-      ],
-      confirmedSettlementsSinceMonthStart: [
-        { amountIdr: 100_000, fromWalletId: null, toWalletId: 'w-bca' },
-      ],
+      historicalTransactionsBeforeStart: [],
     });
 
-    assert.equal(rollover, 1_000_000);
+    assert.equal(rollover, 0);
   });
 
-  it('mengabaikan settlement ke dompet teman yang bukan milik user pada kalkulasi rollover', () => {
+  it('menghitung arus kas bersih historis menggunakan personalShareIdr dan mengabaikan transfer', () => {
     const rollover = computeRolloverBalanceIdr({
-      currentTotalWalletBalanceIdr: 500_000,
-      activeWalletIds: new Set(['w-user']),
-      transactionsSinceMonthStart: [{ type: 'expense', totalAmountIdr: 50_000 }],
-      confirmedSettlementsSinceMonthStart: [
-        { amountIdr: 200_000, fromWalletId: 'w-other-user', toWalletId: 'w-another-user' },
+      historicalTransactionsBeforeStart: [
+        { type: 'income', totalAmountIdr: 2_500_000, personalShareIdr: 0 },
+        { type: 'expense', totalAmountIdr: 600_000, personalShareIdr: 600_000 },
+        { type: 'group_split', totalAmountIdr: 300_000, personalShareIdr: 100_000 },
+        { type: 'transfer', totalAmountIdr: 500_000, personalShareIdr: 0 },
       ],
     });
 
-    assert.equal(rollover, 550_000);
+    assert.equal(rollover, 1_800_000);
+  });
+
+  it('menggunakan nominal rollover manual jika disetel', () => {
+    const rollover = computeRolloverBalanceIdr({
+      manualRolloverBalanceIdr: 450_000,
+      historicalTransactionsBeforeStart: [
+        { type: 'income', totalAmountIdr: 2_000_000, personalShareIdr: 0 },
+      ],
+    });
+
+    assert.equal(rollover, 450_000);
   });
 });
 

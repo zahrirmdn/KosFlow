@@ -86,32 +86,32 @@ export interface RolloverSettlementInput {
   toWalletId: string | null;
 }
 
+export interface HistoricalRolloverTransactionInput {
+  type: 'income' | 'expense' | 'transfer' | 'group_split';
+  totalAmountIdr: number;
+  personalShareIdr: number;
+}
+
 export function computeRolloverBalanceIdr(input: {
-  currentTotalWalletBalanceIdr: number;
-  activeWalletIds: ReadonlySet<string>;
-  transactionsSinceMonthStart: RolloverTransactionInput[];
-  confirmedSettlementsSinceMonthStart: RolloverSettlementInput[];
+  manualRolloverBalanceIdr?: number | null;
+  historicalTransactionsBeforeStart: HistoricalRolloverTransactionInput[];
 }): number {
-  let netCashflowSinceStart = 0;
+  if (input.manualRolloverBalanceIdr !== undefined && input.manualRolloverBalanceIdr !== null) {
+    return input.manualRolloverBalanceIdr;
+  }
 
-  for (const tx of input.transactionsSinceMonthStart) {
+  let netCashflow = 0;
+  for (const tx of input.historicalTransactionsBeforeStart) {
+    if (tx.type === 'transfer') continue;
+
     if (tx.type === 'income') {
-      netCashflowSinceStart += tx.totalAmountIdr;
+      netCashflow += tx.totalAmountIdr;
     } else if (tx.type === 'expense' || tx.type === 'group_split') {
-      netCashflowSinceStart -= tx.totalAmountIdr;
+      netCashflow -= tx.personalShareIdr;
     }
   }
 
-  for (const st of input.confirmedSettlementsSinceMonthStart) {
-    if (st.toWalletId && input.activeWalletIds.has(st.toWalletId)) {
-      netCashflowSinceStart += st.amountIdr;
-    }
-    if (st.fromWalletId && input.activeWalletIds.has(st.fromWalletId)) {
-      netCashflowSinceStart -= st.amountIdr;
-    }
-  }
-
-  return input.currentTotalWalletBalanceIdr - netCashflowSinceStart;
+  return netCashflow;
 }
 
 export interface CategoryInput {
@@ -391,13 +391,9 @@ export async function getMonthlyBudgetsSummary(
   const paydayDay = await getUserPaydayDay(userId);
   const { periodMonth, start, end } = getBillingCycleRange(monthParam, paydayDay);
 
-  const [visibleCategories, activeWallets, budgetRows, txsInMonth, txsSinceStart, settlementsSinceStart] =
+  const [visibleCategories, budgetRows, txsInMonth, historicalTxsBeforeStart] =
     await Promise.all([
       getUserVisibleCategories(userId),
-      db
-        .select({ id: wallets.id, balanceIdr: wallets.balanceIdr })
-        .from(wallets)
-        .where(and(eq(wallets.userId, userId), eq(wallets.isArchived, false))),
       db
         .select({
           categoryId: categoryBudgets.categoryId,
@@ -425,38 +421,20 @@ export async function getMonthlyBudgetsSummary(
         .select({
           type: transactions.type,
           totalAmountIdr: transactions.totalAmountIdr,
+          personalShareIdr: transactions.personalShareIdr,
         })
         .from(transactions)
         .where(
           and(
             eq(transactions.userId, userId),
-            gte(transactions.occurredAt, start),
+            lt(transactions.occurredAt, start),
             isNull(transactions.deletedAt)
-          )
-        ),
-      db
-        .select({
-          amountIdr: settlements.amountIdr,
-          fromWalletId: settlements.fromWalletId,
-          toWalletId: settlements.toWalletId,
-        })
-        .from(settlements)
-        .where(
-          and(
-            eq(settlements.status, 'confirmed'),
-            gte(settlements.confirmedAt, start)
           )
         ),
     ]);
 
-  const currentTotalWalletBalanceIdr = activeWallets.reduce((acc, w) => acc + w.balanceIdr, 0);
-  const activeWalletIds = new Set(activeWallets.map((w) => w.id));
-
   const rolloverBalanceIdr = computeRolloverBalanceIdr({
-    currentTotalWalletBalanceIdr,
-    activeWalletIds,
-    transactionsSinceMonthStart: txsSinceStart,
-    confirmedSettlementsSinceMonthStart: settlementsSinceStart,
+    historicalTransactionsBeforeStart: historicalTxsBeforeStart,
   });
 
   const expectedByCategoryId = new Map(

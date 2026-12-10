@@ -64,41 +64,84 @@ struct KosFlowApp: App {
     }
 }
 
+private enum MainTabSelection: Hashable {
+    case home
+    case wallets
+    case scanPlaceholder
+    case groups
+    case profile
+
+    var asKosFlowTab: KosFlowTab? {
+        switch self {
+        case .home: return .home
+        case .wallets: return .wallets
+        case .scanPlaceholder: return nil
+        case .groups: return .groups
+        case .profile: return .profile
+        }
+    }
+
+    init(from tab: KosFlowTab) {
+        switch tab {
+        case .home: self = .home
+        case .wallets: self = .wallets
+        case .groups: self = .groups
+        case .profile: self = .profile
+        }
+    }
+}
+
 struct MainTabView: View {
     let session: SessionViewModel
     @Binding var pendingJoinInviteCode: String?
-    @State private var selectedTab: KosFlowTab = .home
+
+    @State private var activeTab: MainTabSelection = .home
+    @State private var lastContentTab: MainTabSelection = .home
+    @State private var selectedKosFlowTab: KosFlowTab = .home
     @State private var showQuickScanSheet = false
+    @State private var isScanPressed = false
     @State private var scanWallets: [WalletDTO] = []
     @State private var scanCategories: [CategoryBudgetBreakdownDTO] = []
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            KosFlowColors.bgCanvas
-                .ignoresSafeArea()
+            TabView(selection: $activeTab) {
+                DashboardView(session: session, selectedTab: $selectedKosFlowTab)
+                    .tabItem {
+                        Label("Beranda", systemImage: "house.fill")
+                    }
+                    .tag(MainTabSelection.home)
 
-            Group {
-                switch selectedTab {
-                case .home:
-                    DashboardView(session: session, selectedTab: $selectedTab)
-                case .wallets:
-                    WalletsView()
-                case .groups:
-                    GroupsView(session: session, pendingInviteCode: $pendingJoinInviteCode)
-                case .profile:
-                    ProfileView(session: session)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                WalletsView()
+                    .tabItem {
+                        Label("Dompet", systemImage: "wallet.bifold.fill")
+                    }
+                    .tag(MainTabSelection.wallets)
 
-            FloatingPillTabBar(selectedTab: $selectedTab) {
-                showQuickScanSheet = true
+                Color.clear
+                    .tabItem {
+                        Text("")
+                    }
+                    .tag(MainTabSelection.scanPlaceholder)
+
+                GroupsView(session: session, pendingInviteCode: $pendingJoinInviteCode)
+                    .tabItem {
+                        Label("Grup Kos", systemImage: "person.3.fill")
+                    }
+                    .tag(MainTabSelection.groups)
+
+                ProfileView(session: session)
+                    .tabItem {
+                        Label("Profil", systemImage: "person.crop.circle.fill")
+                    }
+                    .tag(MainTabSelection.profile)
             }
-            .padding(.horizontal, KosFlowMetrics.screenPadding)
-            .padding(.bottom, 12)
+            .tint(KosFlowColors.accentPrimary)
+
+            centerQRSpotlightButton
+                .padding(.bottom, 6)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .tint(KosFlowColors.accentPrimary)
         .task {
             await preloadScanContext()
         }
@@ -113,16 +156,81 @@ struct MainTabView: View {
                 Task { await preloadScanContext() }
             }
         }
+        .onChange(of: activeTab) { _, newValue in
+            if newValue == .scanPlaceholder {
+                activeTab = lastContentTab
+                triggerQuickScan()
+            } else {
+                lastContentTab = newValue
+                if let mapped = newValue.asKosFlowTab, selectedKosFlowTab != mapped {
+                    selectedKosFlowTab = mapped
+                }
+            }
+        }
+        .onChange(of: selectedKosFlowTab) { _, newTab in
+            let mapped = MainTabSelection(from: newTab)
+            if activeTab != mapped {
+                activeTab = mapped
+                lastContentTab = mapped
+            }
+        }
         .onAppear {
             if pendingJoinInviteCode != nil {
-                selectedTab = .groups
+                activeTab = .groups
+                lastContentTab = .groups
+                selectedKosFlowTab = .groups
             }
         }
         .onChange(of: pendingJoinInviteCode) { _, newValue in
             if newValue != nil {
-                selectedTab = .groups
+                activeTab = .groups
+                lastContentTab = .groups
+                selectedKosFlowTab = .groups
             }
         }
+    }
+
+    private var centerQRSpotlightButton: some View {
+        Button {
+            triggerQuickScan()
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(KosFlowColors.accentPrimary)
+                    .frame(width: 58, height: 58)
+
+                Image(systemName: "qrcode.viewfinder")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.white)
+            }
+            .overlay(
+                Circle()
+                    .stroke(KosFlowColors.bgCanvas, lineWidth: 3)
+            )
+            .shadow(
+                color: Color(hex: 0x0A84FF).opacity(0.30),
+                radius: 12,
+                x: 0,
+                y: 6
+            )
+            .scaleEffect(isScanPressed ? 0.92 : 1.0)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Scan pengeluaran")
+    }
+
+    private func triggerQuickScan() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.2, dampingFraction: 0.72)) {
+            isScanPressed = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.76)) {
+                isScanPressed = false
+            }
+        }
+        showQuickScanSheet = true
     }
 
     private func preloadScanContext() async {

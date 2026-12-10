@@ -247,6 +247,49 @@ struct FloatingPillTabBar: View {
     @State private var isScanPressed = false
 
     var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 10) {
+                dockBarContent
+                    .glassEffect(
+                        .regular
+                            .tint(Color.gray.opacity(colorScheme == .dark ? 0.20 : 0.14))
+                            .interactive(),
+                        in: .capsule
+                    )
+                    .shadow(
+                        color: colorScheme == .light ? Color.black.opacity(0.10) : .clear,
+                        radius: 16,
+                        x: 0,
+                        y: 6
+                    )
+            }
+        } else {
+            dockBarContent
+                .background(
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Capsule()
+                                .fill(Color.gray.opacity(colorScheme == .dark ? 0.18 : 0.10))
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(
+                                    Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08),
+                                    lineWidth: 1
+                                )
+                        )
+                        .shadow(
+                            color: colorScheme == .light ? Color.black.opacity(0.12) : .clear,
+                            radius: 18,
+                            x: 0,
+                            y: 8
+                        )
+                )
+        }
+    }
+
+    private var dockBarContent: some View {
         HStack(spacing: 2) {
             tabSlot(.home)
             tabSlot(.wallets)
@@ -256,33 +299,14 @@ struct FloatingPillTabBar: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background(
-            Capsule()
-                .fill(
-                    LinearGradient(
-                        colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(
-                            colorScheme == .dark ? Color.white.opacity(0.10) : Color.clear,
-                            lineWidth: 1
-                        )
-                )
-                .shadow(
-                    color: colorScheme == .light ? Color.black.opacity(0.22) : .clear,
-                    radius: 18,
-                    x: 0,
-                    y: 8
-                )
-        )
     }
 
     private func tabSlot(_ tab: KosFlowTab) -> some View {
         let isSelected = selectedTab == tab
+        let activeFill = colorScheme == .dark
+            ? Color.white.opacity(0.15)
+            : Color.black.opacity(0.08)
+
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
@@ -297,13 +321,13 @@ struct FloatingPillTabBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.55))
+            .foregroundStyle(isSelected ? KosFlowColors.textPrimary : KosFlowColors.textSecondary)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Color.white.opacity(0.16))
+                        .fill(activeFill)
                         .padding(.horizontal, 2)
                         .matchedGeometryEffect(id: "ACTIVE_TAB_PILL", in: tabNamespace)
                 }
@@ -314,7 +338,11 @@ struct FloatingPillTabBar: View {
     }
 
     private var centerSpotlightSlot: some View {
-        Color.clear
+        let spotlightTint = colorScheme == .dark
+            ? Color(hex: 0x48484D)
+            : Color(hex: 0x3A3A3E)
+
+        return Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .overlay(alignment: .center) {
@@ -330,32 +358,70 @@ struct FloatingPillTabBar: View {
                     }
                     onScanTap()
                 } label: {
-                    ZStack {
-                        Circle()
-                            .fill(KosFlowColors.accentPrimary)
-                            .frame(width: 58, height: 58)
-
-                        Image(systemName: "viewfinder")
-                            .font(.system(size: 25, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                    }
-                    .overlay(
-                        Circle()
-                            .stroke(KosFlowColors.bgCanvas, lineWidth: 3)
-                    )
-                    .shadow(
-                        color: Color(hex: 0x0A84FF).opacity(0.30),
-                        radius: 12,
-                        x: 0,
-                        y: 6
-                    )
-                    .scaleEffect(isScanPressed ? 0.92 : 1.0)
-                    .contentShape(Circle())
+                    spotlightCircleLabel(tint: spotlightTint)
                 }
                 .buttonStyle(.plain)
                 .offset(y: -14)
                 .accessibilityLabel("Scan struk pengeluaran")
             }
+    }
+
+    @ViewBuilder
+    private func spotlightCircleLabel(tint: Color) -> some View {
+        let iconOverlay = Image(systemName: "viewfinder")
+            .font(.system(size: 25, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: 58, height: 58)
+
+        if #available(iOS 26.0, *) {
+            iconOverlay
+                .background(
+                    Circle()
+                        .fill(tint.opacity(0.75))
+                )
+                .glassEffect(
+                    .regular
+                        .tint(tint.opacity(0.65))
+                        .interactive(),
+                    in: .circle
+                )
+                .overlay(
+                    Circle()
+                        .stroke(KosFlowColors.bgCanvas.opacity(0.75), lineWidth: 2.5)
+                )
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .light ? 0.18 : 0.35),
+                    radius: 10,
+                    x: 0,
+                    y: 5
+                )
+                .scaleEffect(isScanPressed ? 0.92 : 1.0)
+                .contentShape(Circle())
+        } else {
+            iconOverlay
+                .background(
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [tint, tint.opacity(0.88)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                )
+                .overlay(
+                    Circle()
+                        .stroke(KosFlowColors.bgCanvas, lineWidth: 3)
+                )
+                .shadow(
+                    color: Color.black.opacity(0.20),
+                    radius: 10,
+                    x: 0,
+                    y: 5
+                )
+                .scaleEffect(isScanPressed ? 0.92 : 1.0)
+                .contentShape(Circle())
+        }
     }
 }
 

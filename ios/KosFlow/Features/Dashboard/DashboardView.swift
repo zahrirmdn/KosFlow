@@ -753,6 +753,7 @@ struct MonthlyBudgetLimitSheet: View {
 
 struct PendingNotificationsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: DashboardViewModel
 
     @AppStorage("isBalanceHidden") private var isBalanceHidden = false
@@ -813,7 +814,15 @@ struct PendingNotificationsSheet: View {
                                         )
                                         isWorking = false
                                         if ok {
-                                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                            feedbackCenter.showSuccess(
+                                                title: "Pelunasan Dikonfirmasi",
+                                                message: "Transfer dari \(item.fromDisplayName) sebesar \(RupiahFormatter.string(from: item.settlement.amountIdr)) telah dikonfirmasi."
+                                            )
+                                        } else {
+                                            feedbackCenter.showError(
+                                                title: "Gagal Mengonfirmasi",
+                                                message: viewModel.errorMessage ?? "Gagal mengonfirmasi pelunasan."
+                                            )
                                         }
                                     }
                                 }
@@ -839,10 +848,17 @@ struct PendingNotificationsSheet: View {
                 fromDisplayName: entry.item.fromDisplayName,
                 amountIdr: entry.item.settlement.amountIdr
             ) { reason in
-                await viewModel.rejectSettlement(
+                let ok = await viewModel.rejectSettlement(
                     settlementId: entry.item.settlement.id,
                     reason: reason
                 )
+                if ok {
+                    feedbackCenter.showSuccess(
+                        title: "Pelunasan Ditolak",
+                        message: "Pengajuan transfer dari \(entry.item.fromDisplayName) telah ditolak."
+                    )
+                }
+                return ok
             }
         }
     }

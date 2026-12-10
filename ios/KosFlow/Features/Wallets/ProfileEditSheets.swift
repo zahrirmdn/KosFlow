@@ -7,6 +7,7 @@ import UIKit
 struct EditProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let session: SessionViewModel
 
     @State private var displayName: String
@@ -389,7 +390,10 @@ struct EditProfileSheet: View {
                 )
             )
             session.applyUserProfile(updated)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Profil Diperbarui",
+                message: "Informasi profil Anda berhasil disimpan."
+            )
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
@@ -443,6 +447,7 @@ private struct ProfileCameraPicker: UIViewControllerRepresentable {
 struct ChangePasswordSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
 
     @State private var currentPassword = ""
     @State private var newPassword = ""
@@ -639,7 +644,10 @@ struct ChangePasswordSheet: View {
                     newPassword: newPassword
                 )
             )
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Kata Sandi Diubah",
+                message: "Kata sandi akun Anda berhasil diperbarui."
+            )
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

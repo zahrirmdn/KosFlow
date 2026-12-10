@@ -32,6 +32,7 @@ enum TransactionDeletionHelper {
 
 struct TransactionDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let transaction: TransactionDTO
     var walletName: String?
     var onDeleted: (() -> Void)? = nil
@@ -222,7 +223,10 @@ struct TransactionDetailSheet: View {
 
         do {
             _ = try await APIClient.shared.deleteTransaction(id: activeTransaction.id)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Transaksi Dihapus",
+                message: "Catatan '\(TransactionDeletionHelper.displayTitle(for: activeTransaction))' dihapus dan saldo dompet \(resolvedWalletName) telah dikembalikan."
+            )
             NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             onDeleted?()
             dismiss()

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TransactionsView: View {
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     @State private var viewModel = TransactionsViewModel()
     @State private var showCreateSheet = false
     @State private var selectedPersonalTx: TransactionDTO?
@@ -141,7 +142,18 @@ struct TransactionsView: View {
                 Task {
                     let ok = await viewModel.deleteTransaction(id: tx.id)
                     if ok {
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        feedbackCenter.showSuccess(
+                            title: "Transaksi Dihapus",
+                            message: "Catatan berhasil dihapus dan saldo dompet telah dikembalikan."
+                        )
+                    } else {
+                        let msg = viewModel.errorMessage ?? "Gagal menghapus catatan transaksi."
+                        feedbackCenter.showError(
+                            title: "Gagal Menghapus",
+                            message: msg
+                        ) {
+                            Task { _ = await viewModel.deleteTransaction(id: tx.id) }
+                        }
                     }
                     transactionToDelete = nil
                 }
@@ -193,6 +205,7 @@ struct TransactionsView: View {
 
 struct CreateTransactionSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: TransactionsViewModel
 
     @State private var selectedType: TransactionType = .expense
@@ -437,7 +450,10 @@ struct CreateTransactionSheet: View {
         )
         isSaving = false
         if ok {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Transaksi Tercatat",
+                message: "\(selectedType.displayName) sebesar \(RupiahFormatter.string(from: amountIdr)) berhasil disimpan."
+            )
             dismiss()
         }
     }

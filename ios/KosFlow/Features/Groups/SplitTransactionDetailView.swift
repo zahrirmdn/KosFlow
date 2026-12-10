@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SplitTransactionDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let transactionId: String
     let currentUserId: String?
     var onSettlementSubmitted: (() -> Void)? = nil
@@ -510,12 +511,19 @@ struct SplitTransactionDetailView: View {
 
         do {
             _ = try await APIClient.shared.deleteTransaction(id: transactionId)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Patungan Dihapus",
+                message: "Catatan patungan dihapus dan saldo dompet telah dikembalikan."
+            )
             NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             onSettlementSubmitted?()
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
+            feedbackCenter.showError(
+                title: "Tidak Dapat Menghapus",
+                message: error.localizedDescription
+            )
         }
     }
 }

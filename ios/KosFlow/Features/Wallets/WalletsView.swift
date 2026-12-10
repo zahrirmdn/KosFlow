@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WalletsView: View {
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     @State private var viewModel = WalletsViewModel()
     @AppStorage("isBalanceHidden") private var isBalanceHidden = false
 
@@ -228,12 +229,24 @@ struct WalletsView: View {
                 }
                 Button("Hapus & Kembalikan Saldo", role: .destructive) {
                     Task {
+                        let walletId = selectedWallet?.id
                         let ok = await viewModel.deleteTransaction(
                             id: tx.id,
-                            selectedWalletId: selectedWallet?.id
+                            selectedWalletId: walletId
                         )
                         if ok {
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            feedbackCenter.showSuccess(
+                                title: "Transaksi Dihapus",
+                                message: "Mutasi dihapus dan saldo dompet \(selectedWallet?.name ?? "terkait") telah dikembalikan."
+                            )
+                        } else {
+                            let msg = viewModel.errorMessage ?? "Gagal menghapus transaksi."
+                            feedbackCenter.showError(
+                                title: "Gagal Menghapus",
+                                message: msg
+                            ) {
+                                Task { _ = await viewModel.deleteTransaction(id: tx.id, selectedWalletId: walletId) }
+                            }
                         }
                         transactionToDelete = nil
                     }

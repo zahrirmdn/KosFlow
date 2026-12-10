@@ -401,6 +401,7 @@ enum GoalDeadlineHelper {
 
 struct GoalFormSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: GoalsViewModel
     var editingGoal: FinancialGoalDTO? = nil
 
@@ -672,8 +673,16 @@ struct GoalFormSheet: View {
         }
         isSaving = false
         if ok {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: isEditing ? "Target Diperbarui" : "Target Dibuat",
+                message: "Target '\(trimmedTitle)' berhasil disimpan."
+            )
             dismiss()
+        } else if let errorMessage = viewModel.errorMessage {
+            feedbackCenter.showError(
+                title: "Gagal Menyimpan Target",
+                message: errorMessage
+            )
         }
     }
 }
@@ -682,6 +691,7 @@ struct GoalFormSheet: View {
 
 struct ContributeGoalSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let goal: FinancialGoalDTO
     let viewModel: GoalsViewModel
 
@@ -767,8 +777,16 @@ struct ContributeGoalSheet: View {
         )
         isSaving = false
         if ok {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Setoran Berhasil",
+                message: "Setoran sebesar \(RupiahFormatter.string(from: parsedAmount)) ke target '\(goal.title)' berhasil dicatat."
+            )
             dismiss()
+        } else if let errorMessage = viewModel.errorMessage {
+            feedbackCenter.showError(
+                title: "Setoran Gagal",
+                message: errorMessage
+            )
         }
     }
 }

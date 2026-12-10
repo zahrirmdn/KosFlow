@@ -31,6 +31,7 @@
 		F330A74AC85A484CF01CA6A9 /* LogTransactionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691978C9C2C0CF029C3E8ECF /* LogTransactionIntent.swift */; };
 		7A34DC0D519C3FC850C03A8F /* VerifyTransferIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27EF008ADF99EFABA9D93F3B /* VerifyTransferIntent.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* KosFlowTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5061728394A5B6C /* KosFlowTheme.swift */; };
+		A60000000000000000000005 /* KosFlowFeedbackOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000000000000000000005 /* KosFlowFeedbackOverlay.swift */; };
 		A20000000000000000000001 /* BillNotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* BillNotificationManager.swift */; };
 		A20000000000000000000002 /* BudgetAnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* BudgetAnalyticsView.swift */; };
 		A20000000000000000000003 /* BudgetAnalyticsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000003 /* BudgetAnalyticsViewModel.swift */; };
@@ -81,6 +82,7 @@
 		0E02801FA702AFB745F9923B /* KosFlow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "KosFlow.entitlements"; sourceTree = "<group>"; };
 		F8A95F6CA59806AE8AB47847 /* KosFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KosFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B1C2D3E4F5061728394A5B6C /* KosFlowTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowTheme.swift"; sourceTree = "<group>"; };
+		B60000000000000000000005 /* KosFlowFeedbackOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KosFlowFeedbackOverlay.swift"; sourceTree = "<group>"; };
 		B20000000000000000000001 /* BillNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BillNotificationManager.swift"; sourceTree = "<group>"; };
 		B20000000000000000000002 /* BudgetAnalyticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BudgetAnalyticsView.swift"; sourceTree = "<group>"; };
 		B20000000000000000000003 /* BudgetAnalyticsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BudgetAnalyticsViewModel.swift"; sourceTree = "<group>"; };
@@ -188,6 +190,7 @@
 			isa = PBXGroup;
 			children = (
 				B1C2D3E4F5061728394A5B6C /* KosFlowTheme.swift */,
+				B60000000000000000000005 /* KosFlowFeedbackOverlay.swift */,
 			);
 			path = "DesignSystem";
 			sourceTree = "<group>";
@@ -415,6 +418,7 @@
 				F330A74AC85A484CF01CA6A9 /* LogTransactionIntent.swift in Sources */,
 				7A34DC0D519C3FC850C03A8F /* VerifyTransferIntent.swift in Sources */,
 				A1B2C3D4E5F60718293A4B5C /* KosFlowTheme.swift in Sources */,
+				A60000000000000000000005 /* KosFlowFeedbackOverlay.swift in Sources */,
 				A20000000000000000000001 /* BillNotificationManager.swift in Sources */,
 				A20000000000000000000002 /* BudgetAnalyticsView.swift in Sources */,
 				A20000000000000000000003 /* BudgetAnalyticsViewModel.swift in Sources */,

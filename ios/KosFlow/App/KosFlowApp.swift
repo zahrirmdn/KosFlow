@@ -6,6 +6,7 @@ struct KosFlowApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var session = SessionViewModel()
     @StateObject private var biometricLock = BiometricLockManager()
+    @StateObject private var feedbackCenter = KosFlowFeedbackCenter()
     @State private var showSplash = true
 
     var body: some Scene {
@@ -34,6 +35,8 @@ struct KosFlowApp: App {
                 }
             }
             .tint(KosFlowColors.accentPrimary)
+            .environmentObject(feedbackCenter)
+            .kosFlowFeedbackOverlay(feedbackCenter)
             .modelContainer(OfflineCacheStore.shared.container)
             .onAppear {
                 biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated)

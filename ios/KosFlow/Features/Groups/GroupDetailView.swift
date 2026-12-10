@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GroupDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let group: GroupDTO
     let session: SessionViewModel
     let onGroupLeft: () -> Void
@@ -126,10 +127,17 @@ struct GroupDetailView: View {
                 fromDisplayName: item.fromDisplayName,
                 amountIdr: item.settlement.amountIdr
             ) { reason in
-                await viewModel.rejectSettlement(
+                let rejected = await viewModel.rejectSettlement(
                     settlementId: item.settlement.id,
                     reason: reason
                 )
+                if rejected {
+                    feedbackCenter.showSuccess(
+                        title: "Pelunasan Ditolak",
+                        message: "Pengajuan transfer dari \(item.fromDisplayName) telah ditolak."
+                    )
+                }
+                return rejected
             }
         }
         .alert("Keluar dari Grup?", isPresented: $showLeaveAlert) {
@@ -435,7 +443,23 @@ struct GroupDetailView: View {
                                 )
                                 isConfirmingId = nil
                                 if ok {
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                    feedbackCenter.showSuccess(
+                                        title: "Pelunasan Dikonfirmasi",
+                                        message: "Transfer \(RupiahFormatter.string(from: item.settlement.amountIdr)) dari \(item.fromDisplayName) telah dicatat lunas."
+                                    )
+                                } else {
+                                    let msg = viewModel.errorMessage ?? "Gagal mengonfirmasi pelunasan."
+                                    feedbackCenter.showError(
+                                        title: "Gagal Mengonfirmasi",
+                                        message: msg
+                                    ) {
+                                        Task {
+                                            _ = await viewModel.confirmSettlement(
+                                                settlementId: item.settlement.id,
+                                                toWalletId: defaultWalletId
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -591,6 +615,7 @@ struct GroupDetailView: View {
 
 struct GroupSplitExpenseSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: GroupDetailViewModel
     var currentUserId: String? = nil
     var availableGroups: [GroupDTO] = []
@@ -1266,7 +1291,10 @@ struct GroupSplitExpenseSheet: View {
         )
         isSaving = false
         if ok {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Patungan Tercatat",
+                message: "Tagihan patungan sebesar \(RupiahFormatter.string(from: totalAmountIdr)) telah dibagikan ke \(selectedMemberIds.count) peserta."
+            )
             dismiss()
         }
     }

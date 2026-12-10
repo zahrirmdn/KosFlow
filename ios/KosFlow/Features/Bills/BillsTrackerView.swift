@@ -173,6 +173,7 @@ struct BillsTrackerView: View {
 
 struct PayBillSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let bill: RecurringBillDTO
     let monthKey: String
     let wallets: [WalletDTO]
@@ -258,7 +259,10 @@ struct PayBillSheet: View {
         let ok = await onPay(selectedWalletId, parsedAmount, note)
         isPaying = false
         if ok {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Tagihan Dibayar",
+                message: "Pembayaran '\(bill.title)' sebesar \(RupiahFormatter.string(from: parsedAmount)) untuk periode \(monthKey) selesai."
+            )
             dismiss()
         } else {
             localError = "Gagal memproses pembayaran. Periksa saldo atau status bulan ini."

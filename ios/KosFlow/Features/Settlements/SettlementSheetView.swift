@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettlementSheetView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: GroupDetailViewModel
     let currentUserId: String?
     var prefilledFromMemberId: String? = nil
@@ -457,7 +458,10 @@ struct SettlementSheetView: View {
         )
         isWorking = false
         if created != nil {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Pelunasan Diajukan",
+                message: "Pengajuan pelunasan sebesar \(RupiahFormatter.string(from: amountIdr)) menunggu konfirmasi penerima."
+            )
             onSubmitted?()
             dismiss()
         }

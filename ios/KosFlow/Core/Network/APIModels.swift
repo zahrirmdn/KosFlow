@@ -48,6 +48,8 @@ struct UserDTO: Codable, Sendable, Identifiable, Hashable {
     let name: String
     let email: String?
     let avatarUrl: String?
+    let phoneNumber: String?
+    let hasPassword: Bool?
     let paymentAccountInfo: String?
     let paydayDay: Int?
     let createdAt: String
@@ -55,8 +57,34 @@ struct UserDTO: Codable, Sendable, Identifiable, Hashable {
 
 struct UpdateMeRequest: Codable, Sendable {
     let displayName: String?
+    let phoneNumber: String?
+    let avatarUrl: String?
     let paymentAccountInfo: String?
     let paydayDay: Int?
+
+    init(
+        displayName: String? = nil,
+        phoneNumber: String? = nil,
+        avatarUrl: String? = nil,
+        paymentAccountInfo: String? = nil,
+        paydayDay: Int? = nil
+    ) {
+        self.displayName = displayName
+        self.phoneNumber = phoneNumber
+        self.avatarUrl = avatarUrl
+        self.paymentAccountInfo = paymentAccountInfo
+        self.paydayDay = paydayDay
+    }
+}
+
+struct ChangePasswordRequest: Codable, Sendable {
+    let currentPassword: String
+    let newPassword: String
+}
+
+struct ChangePasswordResponse: Codable, Sendable {
+    let changed: Bool
+    let message: String
 }
 
 struct UnsettledGroupItemDTO: Codable, Sendable, Identifiable {
@@ -366,6 +394,7 @@ struct MemberBalanceDTO: Codable, Sendable, Identifiable, Hashable {
     let displayName: String
     let isGuest: Bool
     let isActive: Bool
+    let avatarUrl: String?
     let paymentAccountInfo: String?
     let netBalanceIdr: Int64
 }

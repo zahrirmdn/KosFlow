@@ -180,7 +180,11 @@ struct DashboardView: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    KosFlowAvatarBadge(name: session.userName, size: 40)
+                    KosFlowAvatarBadge(
+                        name: session.userName,
+                        avatarUrl: session.userAvatarUrl,
+                        size: 40
+                    )
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Halo, \(firstName)")
                             .font(.system(size: 16, weight: .semibold))

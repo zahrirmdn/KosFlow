@@ -499,7 +499,11 @@ struct GroupDetailView: View {
                 VStack(spacing: 10) {
                     ForEach(Array(activeMembers.enumerated()), id: \.element.id) { index, member in
                         HStack(spacing: 12) {
-                            KosFlowAvatarBadge(name: member.displayName, size: 36)
+                            KosFlowAvatarBadge(
+                                name: member.displayName,
+                                avatarUrl: member.avatarUrl,
+                                size: 36
+                            )
 
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
@@ -828,7 +832,11 @@ struct GroupSplitExpenseSheet: View {
                                     toggleMember(member.memberId)
                                 } label: {
                                     HStack(spacing: 12) {
-                                        KosFlowAvatarBadge(name: member.displayName, size: 34)
+                                        KosFlowAvatarBadge(
+                                            name: member.displayName,
+                                            avatarUrl: member.avatarUrl,
+                                            size: 34
+                                        )
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(member.displayName)
@@ -857,7 +865,11 @@ struct GroupSplitExpenseSheet: View {
                                 .buttonStyle(.plain)
                             } else {
                                 HStack(spacing: 12) {
-                                    KosFlowAvatarBadge(name: member.displayName, size: 34)
+                                    KosFlowAvatarBadge(
+                                        name: member.displayName,
+                                        avatarUrl: member.avatarUrl,
+                                        size: 34
+                                    )
 
                                     Text(member.displayName)
                                         .font(.system(size: 14, weight: .semibold))

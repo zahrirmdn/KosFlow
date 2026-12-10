@@ -6,23 +6,31 @@ import Observation
 final class SessionViewModel {
     private static let paydayDefaultsKey = "kosflow_user_payday_day"
     private static let paymentInfoDefaultsKey = "kosflow_user_payment_account_info"
+    private static let cachedUserProfileKey = "session_user_profile_v1"
 
     private(set) var isAuthenticated: Bool
     private(set) var userId: String?
     private(set) var userName: String
     private(set) var userEmail: String?
+    private(set) var userAvatarUrl: String?
+    private(set) var userPhoneNumber: String?
+    private(set) var hasPassword: Bool
     private(set) var paydayDay: Int
     private(set) var paymentAccountInfo: String?
 
     init() {
         let token = KeychainManager.shared.getAccessToken()
         self.isAuthenticated = (token != nil && !(token?.isEmpty ?? true))
-        self.userId = KeychainManager.shared.getUserId()
-        self.userName = KeychainManager.shared.getUserName() ?? "Pengguna KosFlow"
-        self.userEmail = KeychainManager.shared.getUserEmail()
-        let savedPayday = UserDefaults.standard.integer(forKey: Self.paydayDefaultsKey)
+        let cachedUser = OfflineCacheStore.shared.load(UserDTO.self, forKey: Self.cachedUserProfileKey)
+        self.userId = cachedUser?.id ?? KeychainManager.shared.getUserId()
+        self.userName = cachedUser?.name ?? KeychainManager.shared.getUserName() ?? "Pengguna KosFlow"
+        self.userEmail = cachedUser?.email ?? KeychainManager.shared.getUserEmail()
+        self.userAvatarUrl = cachedUser?.avatarUrl
+        self.userPhoneNumber = cachedUser?.phoneNumber
+        self.hasPassword = cachedUser?.hasPassword ?? false
+        let savedPayday = cachedUser?.paydayDay ?? UserDefaults.standard.integer(forKey: Self.paydayDefaultsKey)
         self.paydayDay = (1...28).contains(savedPayday) ? savedPayday : 1
-        self.paymentAccountInfo = UserDefaults.standard.string(forKey: Self.paymentInfoDefaultsKey)
+        self.paymentAccountInfo = cachedUser?.paymentAccountInfo ?? UserDefaults.standard.string(forKey: Self.paymentInfoDefaultsKey)
     }
 
     func applyAuthResponse(_ response: AuthResponse) {
@@ -40,9 +48,15 @@ final class SessionViewModel {
             name: user.name,
             email: user.email
         )
+        OfflineCacheStore.shared.save(user, forKey: Self.cachedUserProfileKey)
         userId = user.id
         userName = user.name
         userEmail = user.email
+        userAvatarUrl = user.avatarUrl
+        userPhoneNumber = user.phoneNumber
+        if let serverHasPassword = user.hasPassword {
+            hasPassword = serverHasPassword
+        }
         let resolvedPayday = (1...28).contains(user.paydayDay ?? 1) ? (user.paydayDay ?? 1) : 1
         paydayDay = resolvedPayday
         paymentAccountInfo = user.paymentAccountInfo
@@ -63,6 +77,9 @@ final class SessionViewModel {
         userId = nil
         userName = "Pengguna KosFlow"
         userEmail = nil
+        userAvatarUrl = nil
+        userPhoneNumber = nil
+        hasPassword = false
         paydayDay = 1
         paymentAccountInfo = nil
         isAuthenticated = false

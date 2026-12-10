@@ -345,8 +345,35 @@ enum KosFlowDateHelper {
 // 7. Top Bar Controls, Quick Action Tile & Banners
 // ============================================================================
 
+@MainActor
+private enum KosFlowAvatarImageCache {
+    static let shared: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static func decodeDataUrl(_ raw: String) -> UIImage? {
+        let key = raw as NSString
+        if let cached = shared.object(forKey: key) {
+            return cached
+        }
+        guard let commaIndex = raw.firstIndex(of: ",") else { return nil }
+        let header = raw[..<commaIndex].lowercased()
+        guard header.hasPrefix("data:image/"), header.contains(";base64") else { return nil }
+        let base64Part = String(raw[raw.index(after: commaIndex)...])
+        guard let data = Data(base64Encoded: base64Part, options: .ignoreUnknownCharacters),
+              let image = UIImage(data: data) else {
+            return nil
+        }
+        shared.setObject(image, forKey: key)
+        return image
+    }
+}
+
 struct KosFlowAvatarBadge: View {
     let name: String
+    var avatarUrl: String? = nil
     var size: CGFloat = 40
 
     private var initials: String {
@@ -358,7 +385,48 @@ struct KosFlowAvatarBadge: View {
         return joined.isEmpty ? "KF" : joined
     }
 
+    private var trimmedAvatarUrl: String? {
+        guard let raw = avatarUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        return raw
+    }
+
     var body: some View {
+        ZStack {
+            initialsFallback
+
+            if let rawUrl = trimmedAvatarUrl {
+                if rawUrl.hasPrefix("data:image/"),
+                   let decodedImage = KosFlowAvatarImageCache.decodeDataUrl(rawUrl) {
+                    Image(uiImage: decodedImage)
+                        .resizable()
+                        .scaledToFill()
+                } else if rawUrl.hasPrefix("https://"),
+                          let url = URL(string: rawUrl) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        default:
+                            EmptyView()
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(
+            Circle()
+                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+        )
+    }
+
+    private var initialsFallback: some View {
         ZStack {
             Circle()
                 .fill(
@@ -372,11 +440,6 @@ struct KosFlowAvatarBadge: View {
                 .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
                 .foregroundStyle(Color.white)
         }
-        .frame(width: size, height: size)
-        .overlay(
-            Circle()
-                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-        )
     }
 }
 

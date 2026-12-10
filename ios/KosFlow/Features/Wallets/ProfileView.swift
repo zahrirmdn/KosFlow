@@ -9,6 +9,8 @@ struct ProfileView: View {
     @AppStorage("kosflow_payment_account_info") private var savedPaymentAccountInfo: String = ""
     @AppStorage(BiometricLockManager.enabledStorageKey) private var isBiometricLockEnabled = false
 
+    @State private var showEditProfileSheet = false
+    @State private var showChangePasswordSheet = false
     @State private var showPaymentAccountSheet = false
     @State private var showBudgetLimitSheet = false
     @State private var showPaydaySheet = false
@@ -59,6 +61,12 @@ struct ProfileView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showEditProfileSheet) {
+                EditProfileSheet(session: session)
+            }
+            .sheet(isPresented: $showChangePasswordSheet) {
+                ChangePasswordSheet()
+            }
             .sheet(isPresented: $showPaymentAccountSheet) {
                 PaymentAccountSheet(
                     session: session,
@@ -92,26 +100,68 @@ struct ProfileView: View {
     // MARK: - a. Kartu Akun (Hero)
 
     private var accountHeroCard: some View {
-        HStack(spacing: 14) {
-            KosFlowAvatarBadge(name: session.userName, size: 48)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(session.userName)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                    .lineLimit(1)
-
-                if let email = session.userEmail, !email.isEmpty {
-                    Text(email)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-                        .lineLimit(1)
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showEditProfileSheet = true
+        } label: {
+            HStack(spacing: 14) {
+                ZStack(alignment: .bottomTrailing) {
+                    KosFlowAvatarBadge(
+                        name: session.userName,
+                        avatarUrl: session.userAvatarUrl,
+                        size: 52
+                    )
+                    Circle()
+                        .fill(KosFlowColors.bgCard)
+                        .frame(width: 20, height: 20)
+                        .overlay(
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textPrimary)
+                        )
+                        .overlay(
+                            Circle()
+                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                        )
                 }
-            }
 
-            Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(session.userName)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .lineLimit(1)
+
+                    if let email = session.userEmail, !email.isEmpty {
+                        Text(email)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                            .lineLimit(1)
+                    }
+
+                    if let phone = session.userPhoneNumber, !phone.isEmpty {
+                        Text(phone)
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 4) {
+                    Text("Edit")
+                        .font(.system(size: 12, weight: .medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(KosFlowColors.textTertiary)
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .kosFlowCard(radius: 22, padding: 18)
+        .accessibilityLabel("Edit informasi profil")
     }
 
     // MARK: - b. Keuangan & Tagihan
@@ -218,6 +268,18 @@ struct ProfileView: View {
                         .tint(KosFlowColors.accentPrimary)
                     }
                 )
+
+                if session.hasPassword {
+                    ProfileInsetDivider()
+
+                    ProfileSettingRow(
+                        icon: "key.fill",
+                        iconTint: KosFlowColors.accentPrimary,
+                        title: "Ubah Kata Sandi"
+                    ) {
+                        showChangePasswordSheet = true
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 5)

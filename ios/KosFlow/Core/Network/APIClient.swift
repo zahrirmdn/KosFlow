@@ -487,6 +487,10 @@ final class APIClient: Sendable {
         try await request(method: "PATCH", path: "/auth/me", body: payload)
     }
 
+    func changePassword(_ payload: ChangePasswordRequest) async throws -> ChangePasswordResponse {
+        try await request(method: "POST", path: "/auth/change-password", body: payload)
+    }
+
     func deleteAccount() async throws -> DeleteAccountResponse {
         try await request(method: "DELETE", path: "/auth/account")
     }

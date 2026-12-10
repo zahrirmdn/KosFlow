@@ -102,7 +102,7 @@ struct QuickScanExpenseSheet: View {
         Group {
             if stage == .camera {
                 cameraStageView
-                    .preferredColorScheme(.dark)
+                    .environment(\.colorScheme, .dark)
             } else {
                 reviewStageView
             }
@@ -467,7 +467,7 @@ struct QuickScanExpenseSheet: View {
                         title: "Simpan Pengeluaran",
                         isLoading: isSaving,
                         isDisabled: !isFormValid,
-                        style: .dark
+                        style: .accent
                     ) {
                         Task { await saveExpense() }
                     }
@@ -511,8 +511,8 @@ struct QuickScanExpenseSheet: View {
 
             Spacer()
 
-            Text("Scan Pengeluaran")
-                .font(.system(size: 16.5, weight: .semibold))
+            Text("Konfirmasi")
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(KosFlowColors.textPrimary)
                 .lineLimit(1)
 
@@ -665,51 +665,44 @@ struct QuickScanExpenseSheet: View {
                     }
                 }
 
-                LazyVGrid(
-                    columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
-                    spacing: 10
-                ) {
-                    ForEach(availableCategories) { category in
-                        let isSelected = selectedCategoryName == category.name
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                selectedCategoryId = category.categoryId
-                                selectedCategoryName = category.name
-                                isSuggestedCategory = false
-                            }
-                        } label: {
-                            VStack(spacing: 6) {
-                                ZStack {
-                                    Circle()
-                                        .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
-                                        .frame(width: 38, height: 38)
-                                    Image(systemName: category.icon)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(availableCategories) { category in
+                            let isSelected = selectedCategoryName == category.name
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                    selectedCategoryId = category.categoryId
+                                    selectedCategoryName = category.name
+                                    isSuggestedCategory = false
                                 }
-                                Text(category.name)
-                                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                                    .foregroundStyle(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.textSecondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: category.icon)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(category.name)
+                                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .background(
+                                    Capsule()
+                                        .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
+                                        .overlay(
+                                            Capsule()
+                                                .stroke(
+                                                    isSelected ? Color.clear : KosFlowColors.borderSubtle,
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                )
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(isSelected ? KosFlowColors.accentPrimary.opacity(0.08) : Color.clear)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .stroke(
-                                                isSelected ? KosFlowColors.accentPrimary.opacity(0.35) : KosFlowColors.borderSubtle,
-                                                lineWidth: 1
-                                            )
-                                    )
-                            )
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 2)
                 }
             }
 

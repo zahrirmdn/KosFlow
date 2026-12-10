@@ -79,9 +79,22 @@ enum ReceiptItemScanner {
         "ppn", "pb1", "pajak", "tax",
         "tunai", "cash", "kembali", "kembalian", "change",
         "diskon", "discount", "potongan", "voucher",
-        "service", "biaya layanan", "biaya admin", "admin",
+        "service", "biaya layanan", "biaya admin", "biaya transaksi", "admin",
         "qris", "debit", "kredit", "credit", "gopay", "ovo", "dana", "shopeepay",
         "terima kasih", "thank you", "kasir", "cashier",
+        "ref.", "ref ", "no. ref", "referensi", "invoice", "struk",
+        "member", "poin", "point", "telp", "npwp",
+        "wib", "wita", "wit", "tanggal", "tgl", "waktu",
+        "mandiri", "livin", "bca", "bri", "bni", "brimo", "seabank", "jago",
+        "rekening", "sumber dana", "penerima", "pengirim", "nns", "rrn", "mid", "tid",
+    ]
+
+    private static let transferReceiptIndicators: [String] = [
+        "livin", "mandiri", "mybca", "m-banking", "mobile banking", "brimo", "bni mobile",
+        "seabank", "bank jago", "transaksi berhasil", "transfer berhasil",
+        "pembayaran berhasil", "pembelian berhasil", "ref. no", "no. ref",
+        "no. referensi", "nomor referensi", "sumber dana", "rekening tujuan",
+        "rekening asal", "detail transaksi", "biaya transaksi",
     ]
 
     static func scan(imageData: Data) async throws -> ScannedReceiptResult {
@@ -104,6 +117,10 @@ enum ReceiptItemScanner {
             let trimmed = rawRow.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.count >= 3 else { continue }
             let lower = trimmed.lowercased()
+
+            // Skip timestamps and date metadata rows
+            if lower.range(of: #"\d{1,2}[:.]\d{2}[:.]\d{2}"#, options: .regularExpression) != nil { continue }
+            if lower.range(of: #"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}"#, options: .regularExpression) != nil { continue }
 
             guard let (namePart, priceIdr) = extractTrailingRupiah(from: trimmed),
                   priceIdr >= 500 && priceIdr <= 50_000_000
@@ -158,11 +175,17 @@ enum ReceiptItemScanner {
 
         let boxes = try await recognizeBoxes(from: cgImage)
         let rows = clusterObservationsIntoRows(boxes)
-        let itemized = parseClusteredRows(rows)
+        let isTransferReceipt = isBankOrWalletTransferReceipt(rows: rows)
+        let itemized = isTransferReceipt
+            ? ScannedReceiptResult(items: [], detectedTotalIdr: 0)
+            : parseClusteredRows(rows)
         let transferFallback = try? TransferOCRParser.parseLines(rows)
 
         let resolvedTotal: Int64
-        if itemized.items.isEmpty {
+        if isTransferReceipt {
+            let explicit = parseClusteredRows(rows).detectedTotalIdr
+            resolvedTotal = transferFallback?.extractedAmountIdr ?? explicit
+        } else if itemized.items.isEmpty {
             resolvedTotal = transferFallback?.extractedAmountIdr ?? itemized.detectedTotalIdr
         } else if itemized.detectedTotalIdr > 0 {
             resolvedTotal = itemized.detectedTotalIdr
@@ -180,6 +203,12 @@ enum ReceiptItemScanner {
             suggestedCategory: suggestion,
             rawLines: rows
         )
+    }
+
+    static func isBankOrWalletTransferReceipt(rows: [String]) -> Bool {
+        let corpus = rows.joined(separator: " ").lowercased()
+        let hits = transferReceiptIndicators.filter { corpus.contains($0) }.count
+        return hits >= 1
     }
 
     static func detectMerchantName(from rows: [String]) -> String? {
@@ -383,19 +412,27 @@ enum ReceiptItemScanner {
     // MARK: - Line Parsers (Rupiah & Quantity)
 
     private static func extractTrailingRupiah(from line: String) -> (String, Int64)? {
-        // Matches right-side Rupiah price tokens like "Rp 25.000", "25.000", "25,000", "15000", "25.000,-"
-        let pattern = #"(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{4,8})(?:[.,]00)?(?:\s*,-)?\s*$"#
+        // Require either an explicit "Rp" prefix OR a formatted thousands separator (e.g. "25.000", "25,000")
+        // so bare reference IDs, masked bank account digits, or years are never treated as prices.
+        let pattern = #"(?:rp\.?\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,8})|(\d{1,3}(?:[.,]\d{3})+))(?:[.,]00)?(?:\s*,-)?\s*$"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return nil
         }
 
         let nsLine = line as NSString
         let range = NSRange(location: 0, length: nsLine.length)
-        guard let match = regex.firstMatch(in: line, range: range),
-              match.numberOfRanges >= 2
-        else { return nil }
+        guard let match = regex.firstMatch(in: line, range: range) else { return nil }
 
-        let digitsRaw = nsLine.substring(with: match.range(at: 1))
+        let groupRange: NSRange
+        if match.range(at: 1).location != NSNotFound {
+            groupRange = match.range(at: 1)
+        } else if match.range(at: 2).location != NSNotFound {
+            groupRange = match.range(at: 2)
+        } else {
+            return nil
+        }
+
+        let digitsRaw = nsLine.substring(with: groupRange)
         let digitsOnly = digitsRaw.filter(\.isNumber)
         guard let value = Int64(digitsOnly), value > 0 else { return nil }
 

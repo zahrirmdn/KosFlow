@@ -148,9 +148,9 @@ struct TransactionDetailSheet: View {
                 )
                 KosFlowFieldDivider()
                 detailRow(
-                    icon: activeTransaction.source == .shortcut ? "sparkles" : "iphone",
+                    icon: activeTransaction.source == .shortcut ? "bolt.horizontal.circle" : "iphone",
                     label: "Sumber",
-                    value: activeTransaction.source == .shortcut ? "Apple Shortcuts" : "Aplikasi KosFlow"
+                    value: activeTransaction.source == .shortcut ? "Pencatatan Otomatis" : "Aplikasi KosFlow"
                 )
 
                 if let note = activeTransaction.note?.trimmingCharacters(in: .whitespacesAndNewlines),

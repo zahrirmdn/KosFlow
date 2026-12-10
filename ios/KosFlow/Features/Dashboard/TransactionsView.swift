@@ -201,7 +201,6 @@ struct CreateTransactionSheet: View {
 
     @State private var selectedType: TransactionType = .expense
     @State private var selectedWalletId: String = ""
-    @State private var selectedToWalletId: String = ""
     @State private var amountText: String = ""
     @State private var selectedCategoryId: String? = nil
     @State private var selectedCategoryName: String? = nil
@@ -209,7 +208,7 @@ struct CreateTransactionSheet: View {
     @State private var occurredAt: Date = Date()
     @State private var isSaving = false
 
-    private let personalTypes: [TransactionType] = [.expense, .income, .transfer]
+    private let personalTypes: [TransactionType] = [.expense, .income]
 
     private struct CategoryPreset: Identifiable {
         let id: String
@@ -254,8 +253,7 @@ struct CreateTransactionSheet: View {
     private var isFormValid: Bool {
         let validAmount = (Int64(amountText) ?? 0) > 0
         let validSource = !selectedWalletId.isEmpty
-        let validTransfer = selectedType != .transfer || (!selectedToWalletId.isEmpty && selectedToWalletId != selectedWalletId)
-        return validAmount && validSource && validTransfer
+        return validAmount && validSource
     }
 
     var body: some View {
@@ -285,23 +283,11 @@ struct CreateTransactionSheet: View {
             )
 
             // Dompet card
-            VStack(alignment: .leading, spacing: 14) {
-                KosFlowWalletChipSelector(
-                    title: selectedType == .transfer ? "Dompet Sumber" : "Pilih Dompet",
-                    wallets: viewModel.wallets,
-                    selectedWalletId: $selectedWalletId
-                )
-
-                if selectedType == .transfer {
-                    KosFlowFieldDivider()
-
-                    KosFlowWalletChipSelector(
-                        title: "Dompet Tujuan",
-                        wallets: viewModel.wallets.filter { $0.id != selectedWalletId },
-                        selectedWalletId: $selectedToWalletId
-                    )
-                }
-            }
+            KosFlowWalletChipSelector(
+                title: "Pilih Dompet",
+                wallets: viewModel.wallets,
+                selectedWalletId: $selectedWalletId
+            )
             .kosFlowCard(radius: 20, padding: 16)
 
             // Kategori card (expense & income)
@@ -404,14 +390,6 @@ struct CreateTransactionSheet: View {
                     ?? viewModel.wallets.first?.id
                     ?? ""
             }
-            if selectedToWalletId.isEmpty || selectedToWalletId == selectedWalletId {
-                selectedToWalletId = viewModel.wallets.first(where: { $0.id != selectedWalletId })?.id ?? ""
-            }
-        }
-        .onChange(of: selectedWalletId) { _, newWalletId in
-            if selectedToWalletId == newWalletId {
-                selectedToWalletId = viewModel.wallets.first(where: { $0.id != newWalletId })?.id ?? ""
-            }
         }
     }
 
@@ -433,7 +411,7 @@ struct CreateTransactionSheet: View {
         let ok = await viewModel.createPersonalTransaction(
             type: selectedType,
             walletId: selectedWalletId,
-            toWalletId: selectedType == .transfer ? selectedToWalletId : nil,
+            toWalletId: nil,
             categoryId: selectedCategoryId,
             amountIdr: amountIdr,
             note: finalNote,

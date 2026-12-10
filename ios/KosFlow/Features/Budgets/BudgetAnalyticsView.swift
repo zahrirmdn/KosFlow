@@ -657,15 +657,19 @@ struct BudgetAnalyticsView: View {
     }
 
     private func formattedMonthTitle(_ monthKey: String) -> String {
-        let inputFormatter = DateFormatter()
-        inputFormatter.dateFormat = "yyyy-MM"
-        inputFormatter.locale = Locale(identifier: "en_US_POSIX")
-        guard let date = inputFormatter.date(from: monthKey) else { return monthKey }
+        let parts = monthKey.split(separator: "-")
+        guard parts.count == 2,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              (1...12).contains(month) else {
+            return monthKey
+        }
 
-        let outputFormatter = DateFormatter()
-        outputFormatter.locale = Locale(identifier: "id_ID")
-        outputFormatter.dateFormat = "MMMM yyyy"
-        return outputFormatter.string(from: date).capitalized
+        let monthNames = [
+            "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+            "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+        ]
+        return "\(monthNames[month - 1]) \(year)"
     }
 }
 

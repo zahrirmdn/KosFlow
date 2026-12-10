@@ -422,11 +422,28 @@ struct WalletBrandLogoView: View {
 
     var body: some View {
         if let uiImage = UIImage(named: brand.assetImageName) {
+            let isSquareMark = brand.code == "linkaja"
+            let badgeWidth = isSquareMark ? size : size * 1.56
+            let corner = size * 0.28
+
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFit()
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+                .padding(.horizontal, isSquareMark ? size * 0.14 : size * 0.18)
+                .padding(.vertical, size * 0.14)
+                .frame(width: badgeWidth, height: size)
+                .background(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .fill(Color.white)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .stroke(
+                            onCardSurface ? Color.white.opacity(0.35) : Color.black.opacity(0.08),
+                            lineWidth: 1
+                        )
+                )
+                .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         } else {
             vectorEmblem
                 .frame(width: size, height: size)

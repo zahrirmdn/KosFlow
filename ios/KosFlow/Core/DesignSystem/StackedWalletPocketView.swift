@@ -10,7 +10,7 @@ struct StackedWalletPocketView: View {
     let onSelectFromAllSheet: () -> Void
 
     private let maxVisibleCards = 4
-    private let peekStepY: CGFloat = 34
+    private let peekStepY: CGFloat = 40
     private let cardHeight: CGFloat = 178
     private let pocketHeight: CGFloat = 122
 
@@ -43,26 +43,30 @@ struct StackedWalletPocketView: View {
     var body: some View {
         VStack(spacing: 12) {
             ZStack(alignment: .bottom) {
-                // Layered cards tucked behind the leather pocket
+                // Layered cards tucked behind the leather pocket.
+                // Using layout padding instead of offset keeps each card's real hit-test bounds
+                // aligned 1:1 with its visible peeking band inside the SwiftUI List.
                 ForEach(Array(orderedVisibleCards.enumerated()), id: \.element.id) { depthIndex, wallet in
                     let brand = WalletBrandCatalog.resolve(for: wallet)
                     let isFront = depthIndex == 0
-                    let offsetY = -CGFloat(depthIndex) * peekStepY - 34
-                    let scale = 1.0 - CGFloat(depthIndex) * 0.045
+                    let bottomPadding = CGFloat(depthIndex) * peekStepY + 34
+                    let horizontalInset = CGFloat(depthIndex) * 7
 
-                    stackedCardLayer(
-                        wallet: wallet,
-                        brand: brand,
-                        isFront: isFront
-                    )
-                    .scaleEffect(scale, anchor: .top)
-                    .offset(y: offsetY)
-                    .zIndex(Double(orderedVisibleCards.count - depthIndex))
-                    .contentShape(Rectangle())
-                    .onTapGesture {
+                    Button {
                         guard !isFront else { return }
                         selectWallet(wallet)
+                    } label: {
+                        stackedCardLayer(
+                            wallet: wallet,
+                            brand: brand,
+                            isFront: isFront
+                        )
                     }
+                    .buttonStyle(.borderless)
+                    .allowsHitTesting(!isFront)
+                    .padding(.horizontal, horizontalInset)
+                    .padding(.bottom, bottomPadding)
+                    .zIndex(Double(orderedVisibleCards.count - depthIndex))
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(isFront ? [] : .isButton)
                     .accessibilityLabel(
@@ -79,17 +83,6 @@ struct StackedWalletPocketView: View {
                 }
             }
             .frame(height: containerHeight, alignment: .bottom)
-            .gesture(
-                DragGesture(minimumDistance: 24)
-                    .onEnded { value in
-                        guard wallets.count > 1 else { return }
-                        if value.translation.height > 28 || value.translation.width < -36 {
-                            cycleCard(step: 1)
-                        } else if value.translation.height < -28 || value.translation.width > 36 {
-                            cycleCard(step: -1)
-                        }
-                    }
-            )
             .animation(
                 reduceMotion ? .none : .spring(response: 0.44, dampingFraction: 0.78),
                 value: activeWallet?.id
@@ -110,7 +103,7 @@ struct StackedWalletPocketView: View {
                     .frame(minHeight: 30)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
             }
         }
     }
@@ -139,7 +132,6 @@ struct StackedWalletPocketView: View {
                     )
                 )
                 .overlay(
-                    // Subtle metallic top sheen
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .fill(
                             LinearGradient(
@@ -164,7 +156,7 @@ struct StackedWalletPocketView: View {
                 )
 
             HStack(alignment: .center, spacing: 10) {
-                WalletBrandLogoView(brand: brand, size: isFront ? 30 : 24, onCardSurface: true)
+                WalletBrandLogoView(brand: brand, size: isFront ? 28 : 22, onCardSurface: true)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(wallet.name)
@@ -199,10 +191,11 @@ struct StackedWalletPocketView: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, isFront ? 16 : 9)
+            .padding(.horizontal, 16)
+            .padding(.top, isFront ? 15 : 9)
         }
         .frame(height: cardHeight)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Matte Black Leather Pocket Overlay
@@ -275,7 +268,7 @@ struct StackedWalletPocketView: View {
                                 .background(Color.white.opacity(0.14))
                                 .clipShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
                     }
                 }
 
@@ -301,7 +294,7 @@ struct StackedWalletPocketView: View {
                             .background(Color.white.opacity(0.14))
                             .clipShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
                     .accessibilityLabel(isBalanceHidden ? "Tampilkan saldo" : "Sembunyikan saldo")
 
                     Spacer(minLength: 0)
@@ -312,7 +305,7 @@ struct StackedWalletPocketView: View {
         }
     }
 
-    // MARK: - Selection Helpers
+    // MARK: - Selection Helper
 
     private func selectWallet(_ wallet: WalletDTO) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -323,15 +316,5 @@ struct StackedWalletPocketView: View {
                 selectedWalletId = wallet.id
             }
         }
-    }
-
-    private func cycleCard(step: Int) {
-        guard let active = activeWallet,
-              let idx = wallets.firstIndex(where: { $0.id == active.id }),
-              wallets.count > 1 else {
-            return
-        }
-        let nextIdx = (idx + step + wallets.count) % wallets.count
-        selectWallet(wallets[nextIdx])
     }
 }

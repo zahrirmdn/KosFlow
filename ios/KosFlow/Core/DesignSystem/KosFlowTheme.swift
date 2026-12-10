@@ -1459,12 +1459,16 @@ private struct KosFlowFormattedNumberField: UIViewRepresentable {
 struct KosFlowHeroAmountCard: View {
     let label: String
     @Binding var amountText: String
-    var quickChips: [(label: String, delta: Int64)] = [
-        ("+10rb", 10_000),
-        ("+25rb", 25_000),
-        ("+50rb", 50_000),
-        ("+100rb", 100_000),
+    var quickChips: [(label: String, amount: Int64)] = [
+        ("10rb", 10_000),
+        ("25rb", 25_000),
+        ("50rb", 50_000),
+        ("100rb", 100_000),
     ]
+
+    private var currentNumericAmount: Int64 {
+        Int64(amountText.filter(\.isNumber)) ?? 0
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1496,25 +1500,29 @@ struct KosFlowHeroAmountCard: View {
             }
 
             HStack(spacing: 8) {
-                ForEach(quickChips, id: \.delta) { chip in
+                ForEach(quickChips, id: \.amount) { chip in
+                    let isSelected = currentNumericAmount == chip.amount
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        let current = Int64(amountText) ?? 0
-                        let updated = min(current + chip.delta, 999_999_999_999)
-                        amountText = String(updated)
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            amountText = String(chip.amount)
+                        }
                     } label: {
                         Text(chip.label)
                             .font(.system(size: 12, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(KosFlowColors.textPrimary)
+                            .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
                             .frame(maxWidth: .infinity)
                             .frame(height: 34)
                             .background(
                                 Capsule()
-                                    .fill(KosFlowColors.bgInset)
+                                    .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
                                     .overlay(
                                         Capsule()
-                                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                                            .stroke(
+                                                isSelected ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
+                                                lineWidth: 1
+                                            )
                                     )
                             )
                     }

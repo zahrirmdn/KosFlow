@@ -70,7 +70,10 @@ struct GroupsView: View {
                 consumePendingInviteCodeIfNeeded()
             }
             .sheet(isPresented: $showCreateSheet) {
-                CreateGroupSheet(viewModel: viewModel)
+                CreateGroupSheet(
+                    viewModel: viewModel,
+                    defaultDisplayName: session.userName
+                )
             }
             .sheet(isPresented: $showJoinSheet, onDismiss: {
                 joinInitialCode = ""
@@ -296,96 +299,269 @@ struct GroupsView: View {
 
 struct CreateGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: GroupsViewModel
+    var defaultDisplayName: String = ""
 
     @State private var name: String = ""
     @State private var description: String = ""
     @State private var displayName: String = ""
     @State private var isSaving = false
+    @State private var selectedDetent: PresentationDetent = .height(540)
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable {
+        case name
+        case description
+        case displayName
+    }
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var groupInitials: String {
+        let words = trimmedName
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+        if words.count >= 2 {
+            return String((words[0].prefix(1) + words[1].prefix(1))).uppercased()
+        }
+        return String(trimmedName.prefix(2)).uppercased()
+    }
+
+    private var nicknamePlaceholder: String {
+        let cleaned = defaultDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleaned.isEmpty && cleaned != "Pengguna KosFlow" {
+            return "Default: \(cleaned)"
+        }
+        return "Nama panggilan kamu di grup"
+    }
+
     var body: some View {
-        KosFlowSheetScaffold(
-            title: "Buat Grup Kos",
-            onClose: { dismiss() },
-            errorMessage: viewModel.errorMessage,
-            primaryTitle: "Buat Grup",
-            primaryStyle: .dark,
-            isPrimaryLoading: isSaving,
-            isPrimaryDisabled: trimmedName.isEmpty,
-            onPrimaryTap: {
-                Task {
-                    isSaving = true
-                    let created = await viewModel.createGroup(
-                        name: trimmedName,
-                        description: description,
-                        displayName: displayName
-                    )
-                    isSaving = false
-                    if created != nil {
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        dismiss()
+        ZStack(alignment: .top) {
+            KosFlowColors.bgCanvas
+                .ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    sheetHeader
+                        .padding(.top, 16)
+                        .padding(.bottom, 18)
+
+                    liveGroupPreview
+                        .padding(.bottom, 20)
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        labeledInputField(
+                            label: "Nama Grup",
+                            systemImage: "house",
+                            field: .name
+                        ) {
+                            TextField("Mis. Kos Melati Lt. 2", text: $name)
+                                .textInputAutocapitalization(.words)
+                                .submitLabel(.next)
+                                .focused($focusedField, equals: .name)
+                                .onSubmit { focusedField = .description }
+                        }
+
+                        labeledInputField(
+                            label: "Deskripsi (Opsional)",
+                            systemImage: "text.alignleft",
+                            field: .description
+                        ) {
+                            TextField("Mis. Patungan galon, Wi-Fi & listrik", text: $description)
+                                .textInputAutocapitalization(.sentences)
+                                .submitLabel(.next)
+                                .focused($focusedField, equals: .description)
+                                .onSubmit { focusedField = .displayName }
+                        }
+
+                        labeledInputField(
+                            label: "Nama Panggilan di Grup (Opsional)",
+                            systemImage: "person",
+                            field: .displayName
+                        ) {
+                            TextField(nicknamePlaceholder, text: $displayName)
+                                .textInputAutocapitalization(.words)
+                                .submitLabel(.done)
+                                .focused($focusedField, equals: .displayName)
+                                .onSubmit { focusedField = nil }
+                        }
                     }
+
+                    VStack(spacing: 12) {
+                        if let errorMessage = viewModel.errorMessage {
+                            KosFlowErrorBanner(message: errorMessage)
+                        }
+
+                        KosFlowPrimaryCapsuleButton(
+                            title: "Buat Grup",
+                            isLoading: isSaving,
+                            isDisabled: trimmedName.isEmpty || isSaving,
+                            style: .dark
+                        ) {
+                            Task { await submit() }
+                        }
+                    }
+                    .padding(.top, 24)
+                }
+                .padding(.horizontal, KosFlowMetrics.screenPadding)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .presentationDetents([.height(540), .large], selection: $selectedDetent)
+        .presentationCornerRadius(28)
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            viewModel.errorMessage = nil
+        }
+        .onChange(of: focusedField) { _, newFocus in
+            if newFocus != nil {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    selectedDetent = .large
                 }
             }
-        ) {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nama Grup")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textSecondary)
+        }
+    }
 
-                    TextField("Mis. Kos Melati Lt. 2", text: $name)
-                        .font(.system(size: 15, weight: .medium))
-                        .padding(12)
-                        .background(KosFlowColors.bgInset)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                        )
+    private var sheetHeader: some View {
+        ZStack {
+            Text("Buat Grup Kos")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+
+            HStack {
+                KosFlowCircleIconButton(
+                    systemImage: "xmark",
+                    accessibilityLabel: "Tutup"
+                ) {
+                    dismiss()
                 }
+                Spacer()
+            }
+        }
+    }
 
-                KosFlowFieldDivider()
+    private var liveGroupPreview: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(
+                        trimmedName.isEmpty
+                            ? AnyShapeStyle(KosFlowColors.accentPrimary.opacity(0.12))
+                            : AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .stroke(
+                                trimmedName.isEmpty
+                                    ? KosFlowColors.accentPrimary.opacity(0.24)
+                                    : Color.white.opacity(0.12),
+                                lineWidth: 1
+                            )
+                    )
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Deskripsi")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-
-                    TextField("Deskripsi grup (opsional)", text: $description)
-                        .font(.system(size: 14))
-                        .padding(12)
-                        .background(KosFlowColors.bgInset)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                        )
-                }
-
-                KosFlowFieldDivider()
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nama Tampilan Anda")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-
-                    TextField("Nama panggilan di grup (opsional)", text: $displayName)
-                        .font(.system(size: 14))
-                        .padding(12)
-                        .background(KosFlowColors.bgInset)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                        )
+                if trimmedName.isEmpty {
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.accentPrimary)
+                } else {
+                    Text(groupInitials)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Color.white)
                 }
             }
-            .kosFlowCard(radius: 20, padding: 16)
+            .frame(width: 52, height: 52)
+            .animation(.easeInOut(duration: 0.18), value: trimmedName.isEmpty)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(trimmedName.isEmpty ? "Nama Grup Baru" : trimmedName)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(trimmedName.isEmpty ? KosFlowColors.textSecondary : KosFlowColors.textPrimary)
+                    .lineLimit(1)
+
+                Text("Kode undangan 6 karakter & QR akan dibuat otomatis.")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func labeledInputField<Content: View>(
+        label: String,
+        systemImage: String,
+        field: Field,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let isFocused = focusedField == field
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textSecondary)
+
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isFocused ? KosFlowColors.accentPrimary : KosFlowColors.textSecondary)
+                    .frame(width: 22)
+
+                content()
+                    .font(.system(size: 15))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 50)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(KosFlowColors.bgCard)
+                    .shadow(
+                        color: colorScheme == .light ? Color.black.opacity(0.025) : .clear,
+                        radius: 6,
+                        x: 0,
+                        y: 2
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        isFocused ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
+                        lineWidth: isFocused ? 1.5 : 1
+                    )
+            )
+            .animation(.easeOut(duration: 0.16), value: isFocused)
+        }
+    }
+
+    private func submit() async {
+        guard !trimmedName.isEmpty else { return }
+        focusedField = nil
+        isSaving = true
+        let created = await viewModel.createGroup(
+            name: trimmedName,
+            description: description,
+            displayName: displayName
+        )
+        isSaving = false
+        if let created {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+            feedbackCenter.showSuccess(
+                title: "Grup Berhasil Dibuat",
+                message: "Grup \"\(created.name)\" siap digunakan dengan kode undangan \(created.inviteCode)."
+            )
         }
     }
 }

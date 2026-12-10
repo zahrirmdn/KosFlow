@@ -1217,7 +1217,7 @@ struct KosFlowPrimaryCapsuleButton: View {
                 }
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.white.opacity(isDisabled ? 0.85 : 1.0))
             }
             .frame(maxWidth: .infinity)
             .frame(height: 54)
@@ -1227,28 +1227,29 @@ struct KosFlowPrimaryCapsuleButton: View {
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                                colors: isDisabled
+                                    ? [Color(hex: 0x7A808D), Color(hex: 0x676D79)]
+                                    : [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
                         )
                         .overlay(
                             Capsule()
-                                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                                .stroke(Color.white.opacity(isDisabled ? 0.08 : 0.10), lineWidth: 1)
                         )
                 case .accent:
                     Capsule()
-                        .fill(KosFlowColors.accentPrimary)
+                        .fill(KosFlowColors.accentPrimary.opacity(isDisabled ? 0.50 : 1.0))
                 case .danger:
                     Capsule()
-                        .fill(KosFlowColors.semanticDanger)
+                        .fill(KosFlowColors.semanticDanger.opacity(isDisabled ? 0.50 : 1.0))
                 }
             }
-            .shadow(color: Color.black.opacity(isDisabled ? 0.04 : 0.14), radius: 12, x: 0, y: 5)
+            .shadow(color: Color.black.opacity(isDisabled ? 0.03 : 0.14), radius: 12, x: 0, y: 5)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled || isLoading)
-        .opacity(isDisabled ? 0.45 : 1.0)
     }
 }
 

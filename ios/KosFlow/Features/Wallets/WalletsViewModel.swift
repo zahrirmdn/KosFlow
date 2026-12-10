@@ -189,6 +189,20 @@ final class WalletsViewModel {
             )
             _ = try await APIClient.shared.createTransaction(payload)
             await load(selectedWalletId: fromWalletId)
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func deleteTransaction(id: String, selectedWalletId: String?) async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.deleteTransaction(id: id)
+            await load(selectedWalletId: selectedWalletId)
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             return true
         } catch {
             errorMessage = error.localizedDescription

@@ -9,6 +9,9 @@ struct WalletsView: View {
     @State private var editingWallet: WalletDTO?
     @State private var showTransferSheet = false
     @State private var walletToArchive: WalletDTO?
+    @State private var selectedPersonalTx: TransactionDTO?
+    @State private var selectedGroupSplitTx: TransactionDTO?
+    @State private var transactionToDelete: TransactionDTO?
 
     private var activeWallets: [WalletDTO] {
         viewModel.activeWallets
@@ -27,49 +30,120 @@ struct WalletsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: KosFlowMetrics.sectionSpacing) {
-                    headerBar
+            List {
+                headerBar
+                    .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 10, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
 
-                    if viewModel.isOfflineMode {
-                        KosFlowOfflineBanner()
-                            .padding(.horizontal, KosFlowMetrics.screenPadding)
+                if viewModel.isOfflineMode {
+                    KosFlowOfflineBanner()
+                        .listRowInsets(EdgeInsets(top: 4, leading: KosFlowMetrics.screenPadding, bottom: 8, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+
+                if let errorMessage = viewModel.errorMessage {
+                    KosFlowErrorBanner(message: errorMessage) {
+                        Task { await viewModel.load(selectedWalletId: selectedWalletId) }
                     }
+                    .listRowInsets(EdgeInsets(top: 4, leading: KosFlowMetrics.screenPadding, bottom: 10, trailing: KosFlowMetrics.screenPadding))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
 
-                    if let errorMessage = viewModel.errorMessage {
-                        KosFlowErrorBanner(message: errorMessage) {
-                            Task { await viewModel.load(selectedWalletId: selectedWalletId) }
-                        }
-                        .padding(.horizontal, KosFlowMetrics.screenPadding)
+                if viewModel.isLoading && activeWallets.isEmpty {
+                    KosFlowSkeletonCard(height: 212)
+                        .listRowInsets(EdgeInsets(top: 6, leading: KosFlowMetrics.screenPadding, bottom: 10, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                    KosFlowSkeletonCard(height: 76)
+                        .listRowInsets(EdgeInsets(top: 6, leading: KosFlowMetrics.screenPadding, bottom: 10, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else if activeWallets.isEmpty {
+                    KosFlowEmptyStateCard(
+                        icon: "wallet.bifold",
+                        title: "Belum Ada Dompet",
+                        message: "Tambahkan dompet Tunai, Bank, atau E-Wallet untuk mencatat saldo Anda.",
+                        actionTitle: "Tambah Dompet Pertama"
+                    ) {
+                        showAddSheet = true
                     }
+                    .listRowInsets(EdgeInsets(top: 8, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                } else {
+                    walletCarouselSection
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 12, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
 
-                    if viewModel.isLoading && activeWallets.isEmpty {
-                        KosFlowSkeletonCard(height: 212)
-                            .padding(.horizontal, KosFlowMetrics.screenPadding)
-                        KosFlowSkeletonCard(height: 76)
-                            .padding(.horizontal, KosFlowMetrics.screenPadding)
-                    } else if activeWallets.isEmpty {
+                    walletQuickActionRow
+                        .listRowInsets(EdgeInsets(top: 4, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                    goalsEntryCard
+                        .listRowInsets(EdgeInsets(top: 2, leading: KosFlowMetrics.screenPadding, bottom: 14, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                    walletTransactionsHeaderRow
+                        .listRowInsets(EdgeInsets(top: 4, leading: KosFlowMetrics.screenPadding, bottom: 8, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                    if viewModel.isLoadingTransactions && viewModel.selectedWalletTransactions.isEmpty {
+                        KosFlowSkeletonCard(height: 150)
+                            .listRowInsets(EdgeInsets(top: 4, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    } else if viewModel.selectedWalletTransactions.isEmpty {
                         KosFlowEmptyStateCard(
-                            icon: "wallet.bifold",
-                            title: "Belum Ada Dompet",
-                            message: "Tambahkan dompet Tunai, Bank, atau E-Wallet untuk mencatat saldo Anda.",
-                            actionTitle: "Tambah Dompet Pertama"
-                        ) {
-                            showAddSheet = true
-                        }
-                        .padding(.horizontal, KosFlowMetrics.screenPadding)
+                            icon: "arrow.left.arrow.right.circle",
+                            title: "Belum Ada Mutasi",
+                            message: "Transaksi yang memakai dompet \(selectedWallet?.name ?? "ini") akan muncul di sini."
+                        )
+                        .listRowInsets(EdgeInsets(top: 4, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     } else {
-                        walletCarouselSection
-                        walletQuickActionRow
-                            .padding(.horizontal, KosFlowMetrics.screenPadding)
-                        goalsEntryCard
-                            .padding(.horizontal, KosFlowMetrics.screenPadding)
-                        walletTransactionsSection
-                            .padding(.horizontal, KosFlowMetrics.screenPadding)
+                        ForEach(groupedTransactions) { dateGroup in
+                            GroupedTransactionSectionHeader(title: dateGroup.title)
+                                .listRowInsets(EdgeInsets(top: 10, leading: KosFlowMetrics.screenPadding + 4, bottom: 4, trailing: KosFlowMetrics.screenPadding))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+
+                            ForEach(Array(dateGroup.items.enumerated()), id: \.element.id) { index, tx in
+                                let isFirst = index == 0
+                                let isLast = index == dateGroup.items.count - 1
+                                walletTransactionRowCard(
+                                    tx: tx,
+                                    isFirst: isFirst,
+                                    isLast: isLast
+                                )
+                                .listRowInsets(EdgeInsets(top: 0, leading: KosFlowMetrics.screenPadding, bottom: isLast ? 8 : 0, trailing: KosFlowMetrics.screenPadding))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                        transactionToDelete = tx
+                                    } label: {
+                                        Label("Hapus", systemImage: "trash")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(.top, 12)
-                .padding(.bottom, KosFlowMetrics.dockBottomClearance)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .safeAreaInset(edge: .bottom) {
+                Color.clear.frame(height: KosFlowMetrics.dockBottomClearance - 16)
             }
             .background(KosFlowColors.bgCanvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -80,10 +154,30 @@ struct WalletsView: View {
                 await viewModel.load(selectedWalletId: selectedWalletId)
                 syncSelectionIfNeeded()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .kosFlowTransactionsDidChange)) { _ in
+                Task { await viewModel.load(selectedWalletId: selectedWalletId) }
+            }
             .onChange(of: selectedWalletId) { _, newId in
                 guard let newId else { return }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 Task { await viewModel.loadTransactions(for: newId) }
+            }
+            .navigationDestination(item: $selectedGroupSplitTx) { tx in
+                SplitTransactionDetailView(
+                    transactionId: tx.id,
+                    currentUserId: nil,
+                    onSettlementSubmitted: {
+                        Task { await viewModel.load(selectedWalletId: selectedWalletId) }
+                    }
+                )
+            }
+            .sheet(item: $selectedPersonalTx) { tx in
+                TransactionDetailSheet(
+                    transaction: tx,
+                    walletName: selectedWallet?.name
+                ) {
+                    Task { await viewModel.load(selectedWalletId: selectedWalletId) }
+                }
             }
             .sheet(isPresented: $showAddSheet) {
                 WalletFormSheet(viewModel: viewModel)
@@ -120,6 +214,37 @@ struct WalletsView: View {
                 }
             } message: { wallet in
                 Text("Dompet \"\(wallet.name)\" akan disembunyikan dari daftar dompet aktif. Riwayat transaksi sebelumnya tetap tersimpan.")
+            }
+            .alert(
+                "Hapus Catatan Transaksi?",
+                isPresented: Binding(
+                    get: { transactionToDelete != nil },
+                    set: { if !$0 { transactionToDelete = nil } }
+                ),
+                presenting: transactionToDelete
+            ) { tx in
+                Button("Batal", role: .cancel) {
+                    transactionToDelete = nil
+                }
+                Button("Hapus & Kembalikan Saldo", role: .destructive) {
+                    Task {
+                        let ok = await viewModel.deleteTransaction(
+                            id: tx.id,
+                            selectedWalletId: selectedWallet?.id
+                        )
+                        if ok {
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        }
+                        transactionToDelete = nil
+                    }
+                }
+            } message: { tx in
+                Text(
+                    TransactionDeletionHelper.confirmationMessage(
+                        for: tx,
+                        walletName: selectedWallet?.name
+                    )
+                )
             }
         }
     }
@@ -258,71 +383,88 @@ struct WalletsView: View {
 
     // MARK: - Selected Wallet Mutasi
 
-    private var walletTransactionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Mutasi \(selectedWallet?.name ?? "Dompet")")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                if let wallet = selectedWallet {
-                    HStack(spacing: 12) {
-                        Button("Edit") {
+    private var walletTransactionsHeaderRow: some View {
+        HStack {
+            Text("Mutasi \(selectedWallet?.name ?? "Dompet")")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textPrimary)
+                .lineLimit(1)
+            Spacer()
+            if let wallet = selectedWallet {
+                HStack(spacing: 12) {
+                    Button("Edit") {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        editingWallet = wallet
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+
+                    if !wallet.isDefault {
+                        Button("Set Default") {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            editingWallet = wallet
+                            Task {
+                                await viewModel.setDefaultWallet(wallet)
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            }
                         }
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-
-                        if !wallet.isDefault {
-                            Button("Set Default") {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                Task {
-                                    await viewModel.setDefaultWallet(wallet)
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                }
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.accentPrimary)
-                        }
+                        .foregroundStyle(KosFlowColors.accentPrimary)
                     }
                 }
-            }
-
-            if viewModel.isLoadingTransactions && viewModel.selectedWalletTransactions.isEmpty {
-                KosFlowSkeletonCard(height: 150)
-            } else if viewModel.selectedWalletTransactions.isEmpty {
-                KosFlowEmptyStateCard(
-                    icon: "arrow.left.arrow.right.circle",
-                    title: "Belum Ada Mutasi",
-                    message: "Transaksi yang memakai dompet \(selectedWallet?.name ?? "ini") akan muncul di sini."
-                )
-            } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(groupedTransactions) { dateGroup in
-                        VStack(alignment: .leading, spacing: 8) {
-                            GroupedTransactionSectionHeader(title: dateGroup.title)
-
-                            ForEach(Array(dateGroup.items.enumerated()), id: \.element.id) { index, tx in
-                                KosFlowTransactionRow(
-                                    transaction: tx,
-                                    isBalanceHidden: isBalanceHidden
-                                )
-
-                                if index < dateGroup.items.count - 1 {
-                                    Rectangle()
-                                        .fill(KosFlowColors.borderSubtle)
-                                        .frame(height: 1)
-                                        .padding(.leading, 52)
-                                }
-                            }
-                        }
-                    }
-                }
-                .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
             }
         }
+    }
+
+    private func walletTransactionRowCard(
+        tx: TransactionDTO,
+        isFirst: Bool,
+        isLast: Bool
+    ) -> some View {
+        let topRadius: CGFloat = isFirst ? 20 : 0
+        let bottomRadius: CGFloat = isLast ? 20 : 0
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: topRadius,
+            bottomLeadingRadius: bottomRadius,
+            bottomTrailingRadius: bottomRadius,
+            topTrailingRadius: topRadius,
+            style: .continuous
+        )
+
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if tx.type == .groupSplit {
+                selectedGroupSplitTx = tx
+            } else {
+                selectedPersonalTx = tx
+            }
+        } label: {
+            VStack(spacing: 0) {
+                KosFlowTransactionRow(
+                    transaction: tx,
+                    isBalanceHidden: isBalanceHidden
+                )
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                if !isLast {
+                    Rectangle()
+                        .fill(KosFlowColors.borderSubtle)
+                        .frame(height: 1)
+                        .padding(.leading, 68)
+                }
+            }
+            .background(
+                shape
+                    .fill(KosFlowColors.bgCard)
+                    .overlay(
+                        shape
+                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
+            )
+            .clipShape(shape)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func syncSelectionIfNeeded() {

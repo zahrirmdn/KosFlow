@@ -93,6 +93,9 @@ struct GroupDetailView: View {
         .task {
             await viewModel.load()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .kosFlowTransactionsDidChange)) { _ in
+            Task { await viewModel.load() }
+        }
         .sheet(isPresented: $showSplitSheet) {
             GroupSplitExpenseSheet(
                 viewModel: viewModel,

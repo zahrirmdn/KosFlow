@@ -926,4 +926,20 @@ struct TransactionDetailResponse: Codable, Sendable {
     let items: [TransactionItemDTO]
     let splits: [TransactionSplitDetailDTO]
     let viewerMemberId: String?
+    let canDelete: Bool?
+}
+
+struct DeleteTransactionResponse: Codable, Sendable {
+    let deletedTransactionId: String
+    let reversedWalletId: String
+    let walletBalanceIdr: Int64
+    let reversedToWalletId: String?
+    let toWalletBalanceIdr: Int64?
+    let reopenedBillMonthKey: String?
+    let adjustedGoalId: String?
+    let message: String
+}
+
+extension Notification.Name {
+    static let kosFlowTransactionsDidChange = Notification.Name("kosFlowTransactionsDidChange")
 }

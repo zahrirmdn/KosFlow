@@ -87,6 +87,20 @@ final class TransactionsViewModel {
             )
             _ = try await APIClient.shared.createTransaction(payload)
             await load()
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func deleteTransaction(id: String) async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.deleteTransaction(id: id)
+            await load()
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             return true
         } catch {
             errorMessage = error.localizedDescription

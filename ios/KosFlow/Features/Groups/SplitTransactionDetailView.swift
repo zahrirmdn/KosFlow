@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SplitTransactionDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     let transactionId: String
     let currentUserId: String?
     var onSettlementSubmitted: (() -> Void)? = nil
@@ -8,6 +9,8 @@ struct SplitTransactionDetailView: View {
     @AppStorage("isBalanceHidden") private var isBalanceHidden = false
     @State private var detail: TransactionDetailResponse?
     @State private var isLoading = true
+    @State private var isDeleting = false
+    @State private var showDeleteConfirm = false
     @State private var errorMessage: String?
     @State private var showFullscreenReceipt = false
     @State private var copiedAccount = false
@@ -35,6 +38,15 @@ struct SplitTransactionDetailView: View {
     private var remainingMyOwedIdr: Int64 {
         guard let split = myPendingSplit else { return 0 }
         return max(0, split.owedAmountIdr - split.paidAmountIdr)
+    }
+
+    private var canDeleteTransaction: Bool {
+        guard let detail else { return false }
+        if let serverCanDelete = detail.canDelete {
+            return serverCanDelete
+        }
+        let hasSettledSplit = detail.splits.contains { $0.paidAmountIdr > 0 || $0.status != .unpaid }
+        return detail.transaction.userId == currentUserId && !hasSettledSplit
     }
 
     var body: some View {
@@ -78,6 +90,19 @@ struct SplitTransactionDetailView: View {
                         }
                         .padding(.top, 4)
                     }
+
+                    if canDeleteTransaction {
+                        KosFlowPrimaryCapsuleButton(
+                            title: "Hapus Transaksi Patungan",
+                            isLoading: isDeleting,
+                            isDisabled: isDeleting,
+                            style: .danger
+                        ) {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            showDeleteConfirm = true
+                        }
+                        .padding(.top, 4)
+                    }
                 }
             }
             .padding(.horizontal, KosFlowMetrics.screenPadding)
@@ -96,6 +121,21 @@ struct SplitTransactionDetailView: View {
         .fullScreenCover(isPresented: $showFullscreenReceipt) {
             if let receiptUrl = detail?.transaction.receiptUrl {
                 FullscreenReceiptZoomView(imageURLString: receiptUrl)
+            }
+        }
+        .alert("Hapus Transaksi Patungan?", isPresented: $showDeleteConfirm) {
+            Button("Batal", role: .cancel) {}
+            Button("Hapus & Kembalikan Saldo", role: .destructive) {
+                Task { await performDeleteTransaction() }
+            }
+        } message: {
+            if let detail {
+                Text(
+                    TransactionDeletionHelper.confirmationMessage(
+                        for: detail.transaction,
+                        walletName: detail.wallet?.name
+                    )
+                )
             }
         }
         .sheet(item: $payPrefillTarget) { target in
@@ -461,6 +501,22 @@ struct SplitTransactionDetailView: View {
             amountIdr: remainingMyOwedIdr,
             creditorAccountInfo: detail.payerPaymentAccount.rawText
         )
+    }
+
+    private func performDeleteTransaction() async {
+        errorMessage = nil
+        isDeleting = true
+        defer { isDeleting = false }
+
+        do {
+            _ = try await APIClient.shared.deleteTransaction(id: transactionId)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
+            onSettlementSubmitted?()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

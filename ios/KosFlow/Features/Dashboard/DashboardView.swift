@@ -19,6 +19,7 @@ struct DashboardView: View {
     @State private var showQuickVerifySheet = false
     @State private var showActiveDebtsSheet = false
     @State private var billToPay: RecurringBillDTO?
+    @State private var selectedPersonalTx: TransactionDTO?
 
     private var firstName: String {
         session.userName.split(separator: " ").first.map(String.init) ?? session.userName
@@ -109,6 +110,17 @@ struct DashboardView: View {
             }
             .onChange(of: session.paydayDay) { _, _ in
                 Task { await viewModel.load() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .kosFlowTransactionsDidChange)) { _ in
+                Task { await viewModel.load() }
+            }
+            .sheet(item: $selectedPersonalTx) { tx in
+                TransactionDetailSheet(
+                    transaction: tx,
+                    walletName: viewModel.walletName(for: tx.walletId)
+                ) {
+                    Task { await viewModel.load() }
+                }
             }
             .sheet(isPresented: $showCreateTxSheet, onDismiss: {
                 Task { await viewModel.load() }
@@ -616,11 +628,37 @@ struct DashboardView: View {
                             GroupedTransactionSectionHeader(title: dateGroup.title)
 
                             ForEach(Array(dateGroup.items.enumerated()), id: \.element.id) { index, tx in
-                                KosFlowTransactionRow(
-                                    transaction: tx,
-                                    isBalanceHidden: isBalanceHidden,
-                                    walletName: viewModel.walletName(for: tx.walletId)
-                                )
+                                if tx.type == .groupSplit {
+                                    NavigationLink {
+                                        SplitTransactionDetailView(
+                                            transactionId: tx.id,
+                                            currentUserId: session.userId,
+                                            onSettlementSubmitted: {
+                                                Task { await viewModel.load() }
+                                            }
+                                        )
+                                    } label: {
+                                        KosFlowTransactionRow(
+                                            transaction: tx,
+                                            isBalanceHidden: isBalanceHidden,
+                                            walletName: viewModel.walletName(for: tx.walletId)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        selectedPersonalTx = tx
+                                    } label: {
+                                        KosFlowTransactionRow(
+                                            transaction: tx,
+                                            isBalanceHidden: isBalanceHidden,
+                                            walletName: viewModel.walletName(for: tx.walletId)
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
 
                                 if index < dateGroup.items.count - 1 {
                                     Rectangle()

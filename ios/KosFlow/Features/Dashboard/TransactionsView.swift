@@ -3,6 +3,8 @@ import SwiftUI
 struct TransactionsView: View {
     @State private var viewModel = TransactionsViewModel()
     @State private var showCreateSheet = false
+    @State private var selectedPersonalTx: TransactionDTO?
+    @State private var transactionToDelete: TransactionDTO?
     @AppStorage("isBalanceHidden") private var isBalanceHidden = false
 
     private var groupedTransactions: [TransactionDateGroup] {
@@ -14,74 +16,80 @@ struct TransactionsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: KosFlowMetrics.sectionSpacing) {
-                if let errorMessage = viewModel.errorMessage {
-                    KosFlowErrorBanner(message: errorMessage) {
-                        Task { await viewModel.load() }
+        Group {
+            if viewModel.isLoading && viewModel.transactions.isEmpty {
+                ScrollView {
+                    VStack(spacing: KosFlowMetrics.sectionSpacing) {
+                        KosFlowSkeletonCard(height: 160)
+                        KosFlowSkeletonCard(height: 160)
                     }
+                    .padding(.horizontal, KosFlowMetrics.screenPadding)
+                    .padding(.top, 12)
+                    .padding(.bottom, KosFlowMetrics.dockBottomClearance)
                 }
-
-                if viewModel.isLoading && viewModel.transactions.isEmpty {
-                    KosFlowSkeletonCard(height: 160)
-                    KosFlowSkeletonCard(height: 160)
-                } else if viewModel.transactions.isEmpty {
-                    KosFlowEmptyStateCard(
-                        icon: "tray",
-                        title: "Belum Ada Transaksi",
-                        message: "Catat pemasukan, pengeluaran, transfer, atau patungan kos.",
-                        actionTitle: viewModel.wallets.isEmpty ? nil : "Catat Transaksi"
-                    ) {
-                        showCreateSheet = true
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(groupedTransactions) { dateGroup in
-                            VStack(alignment: .leading, spacing: 8) {
-                                GroupedTransactionSectionHeader(title: dateGroup.title)
-
-                                ForEach(Array(dateGroup.items.enumerated()), id: \.element.id) { index, tx in
-                                    if tx.type == .groupSplit {
-                                        NavigationLink {
-                                            SplitTransactionDetailView(
-                                                transactionId: tx.id,
-                                                currentUserId: nil,
-                                                onSettlementSubmitted: {
-                                                    Task { await viewModel.load() }
-                                                }
-                                            )
-                                        } label: {
-                                            KosFlowTransactionRow(
-                                                transaction: tx,
-                                                isBalanceHidden: isBalanceHidden,
-                                                walletName: walletName(for: tx.walletId)
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
-                                    } else {
-                                        KosFlowTransactionRow(
-                                            transaction: tx,
-                                            isBalanceHidden: isBalanceHidden,
-                                            walletName: walletName(for: tx.walletId)
-                                        )
-                                    }
-
-                                    if index < dateGroup.items.count - 1 {
-                                        Rectangle()
-                                            .fill(KosFlowColors.borderSubtle)
-                                            .frame(height: 1)
-                                            .padding(.leading, 52)
-                                    }
-                                }
+            } else if viewModel.transactions.isEmpty {
+                ScrollView {
+                    VStack(spacing: KosFlowMetrics.sectionSpacing) {
+                        if let errorMessage = viewModel.errorMessage {
+                            KosFlowErrorBanner(message: errorMessage) {
+                                Task { await viewModel.load() }
                             }
                         }
+
+                        KosFlowEmptyStateCard(
+                            icon: "tray",
+                            title: "Belum Ada Transaksi",
+                            message: "Catat pemasukan, pengeluaran, transfer, atau patungan kos.",
+                            actionTitle: viewModel.wallets.isEmpty ? nil : "Catat Transaksi"
+                        ) {
+                            showCreateSheet = true
+                        }
                     }
-                    .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
+                    .padding(.horizontal, KosFlowMetrics.screenPadding)
+                    .padding(.top, 12)
+                    .padding(.bottom, KosFlowMetrics.dockBottomClearance)
+                }
+            } else {
+                List {
+                    if let errorMessage = viewModel.errorMessage {
+                        Section {
+                            KosFlowErrorBanner(message: errorMessage) {
+                                Task { await viewModel.load() }
+                            }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                        }
+                    }
+
+                    ForEach(groupedTransactions) { dateGroup in
+                        Section {
+                            ForEach(dateGroup.items) { tx in
+                                transactionRow(tx)
+                                    .listRowBackground(KosFlowColors.bgCard)
+                                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+                                    .listRowSeparatorTint(KosFlowColors.borderSubtle)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                            transactionToDelete = tx
+                                        } label: {
+                                            Label("Hapus", systemImage: "trash")
+                                        }
+                                    }
+                            }
+                        } header: {
+                            GroupedTransactionSectionHeader(title: dateGroup.title)
+                                .textCase(nil)
+                                .padding(.bottom, 4)
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .safeAreaInset(edge: .bottom) {
+                    Color.clear.frame(height: KosFlowMetrics.dockBottomClearance - 20)
                 }
             }
-            .padding(.horizontal, KosFlowMetrics.screenPadding)
-            .padding(.top, 12)
-            .padding(.bottom, KosFlowMetrics.dockBottomClearance)
         }
         .background(KosFlowColors.bgCanvas.ignoresSafeArea())
         .navigationTitle("Semua Transaksi")
@@ -104,8 +112,81 @@ struct TransactionsView: View {
         .task {
             await viewModel.load()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .kosFlowTransactionsDidChange)) { _ in
+            Task { await viewModel.load() }
+        }
         .sheet(isPresented: $showCreateSheet) {
             CreateTransactionSheet(viewModel: viewModel)
+        }
+        .sheet(item: $selectedPersonalTx) { tx in
+            TransactionDetailSheet(
+                transaction: tx,
+                walletName: walletName(for: tx.walletId)
+            ) {
+                Task { await viewModel.load() }
+            }
+        }
+        .alert(
+            "Hapus Catatan Transaksi?",
+            isPresented: Binding(
+                get: { transactionToDelete != nil },
+                set: { if !$0 { transactionToDelete = nil } }
+            ),
+            presenting: transactionToDelete
+        ) { tx in
+            Button("Batal", role: .cancel) {
+                transactionToDelete = nil
+            }
+            Button("Hapus & Kembalikan Saldo", role: .destructive) {
+                Task {
+                    let ok = await viewModel.deleteTransaction(id: tx.id)
+                    if ok {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    }
+                    transactionToDelete = nil
+                }
+            }
+        } message: { tx in
+            Text(
+                TransactionDeletionHelper.confirmationMessage(
+                    for: tx,
+                    walletName: walletName(for: tx.walletId)
+                )
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func transactionRow(_ tx: TransactionDTO) -> some View {
+        if tx.type == .groupSplit {
+            NavigationLink {
+                SplitTransactionDetailView(
+                    transactionId: tx.id,
+                    currentUserId: nil,
+                    onSettlementSubmitted: {
+                        Task { await viewModel.load() }
+                    }
+                )
+            } label: {
+                KosFlowTransactionRow(
+                    transaction: tx,
+                    isBalanceHidden: isBalanceHidden,
+                    walletName: walletName(for: tx.walletId)
+                )
+            }
+        } else {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                selectedPersonalTx = tx
+            } label: {
+                KosFlowTransactionRow(
+                    transaction: tx,
+                    isBalanceHidden: isBalanceHidden,
+                    walletName: walletName(for: tx.walletId)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 }

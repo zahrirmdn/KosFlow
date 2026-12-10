@@ -185,6 +185,13 @@ final class APIClient: Sendable {
         )
     }
 
+    func deleteTransaction(id: String) async throws -> DeleteTransactionResponse {
+        try await request(
+            method: "DELETE",
+            path: "/transactions/\(id)"
+        )
+    }
+
     func fetchDashboardSummary(month: String? = nil) async throws -> DashboardSummaryDTO {
         var queryItems: [URLQueryItem] = []
         if let month {

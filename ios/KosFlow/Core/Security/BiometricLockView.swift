@@ -15,129 +15,122 @@ struct BiometricLockView: View {
         return "Keamanan Aktif"
     }
 
-    private var topWashColor: Color {
-        Color(hex: 0x0A84FF).opacity(colorScheme == .dark ? 0.28 : 0.45)
+    private var topWashColors: [Color] {
+        if colorScheme == .dark {
+            return [
+                Color(hex: 0x32343E).opacity(0.62),
+                Color(hex: 0x1D1E24).opacity(0.24),
+                KosFlowColors.bgCanvas,
+            ]
+        }
+        return [
+            Color(hex: 0x0C0C0E).opacity(0.84),
+            Color(hex: 0x141418).opacity(0.30),
+            KosFlowColors.bgCanvas,
+        ]
     }
 
     var body: some View {
         GeometryReader { geometry in
-            let washHeight = (geometry.size.height * 0.34) + geometry.safeAreaInsets.top
+            let hasError = lockManager.lastAuthError != nil
+            let logoSize: CGFloat = 126
+            let logoToEyebrowSpacing: CGFloat = 42
+            let washBodyHeight = max(230, geometry.size.height - (hasError ? 430 : 374))
 
             ZStack(alignment: .top) {
-                // 1. Privacy Shield Backdrop
                 KosFlowColors.bgCanvas
-                    .opacity(0.90)
-                    .ignoresSafeArea()
-                    .background(.regularMaterial)
                     .ignoresSafeArea()
 
-                // Soft Top Blue Wash matching AuthView
+                // 1. Top Monochrome Slate/Obsidian Wash matching AuthView
                 LinearGradient(
-                    colors: [
-                        topWashColor,
-                        Color.clear,
+                    stops: [
+                        Gradient.Stop(color: topWashColors[0], location: 0.0),
+                        Gradient.Stop(color: topWashColors[1], location: 0.55),
+                        Gradient.Stop(color: topWashColors[2], location: 1.0),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: washHeight)
+                .frame(height: washBodyHeight + geometry.safeAreaInsets.top)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
-                    Spacer()
+                    // Centered SplashLogo inside Top Wash
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 36)
 
-                    // 2. Hero Brand Emblem + Personal Greeting
-                    VStack(spacing: 22) {
-                        ZStack {
-                            Circle()
-                                .fill(KosFlowColors.bgCard.opacity(0.55))
-                                .frame(width: 124, height: 124)
-                                .overlay(
-                                    Circle()
-                                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                                )
-
-                            ZStack(alignment: .bottomTrailing) {
-                                Image("SplashLogo")
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 84, height: 84)
-                                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                            .stroke(
-                                                colorScheme == .dark ? Color.white.opacity(0.14) : Color.clear,
-                                                lineWidth: 1
-                                            )
-                                    )
-                                    .shadow(
-                                        color: colorScheme == .light ? Color.black.opacity(0.14) : .clear,
-                                        radius: 14,
-                                        x: 0,
-                                        y: 6
-                                    )
-
-                                ZStack {
-                                    Circle()
-                                        .fill(KosFlowColors.accentPrimary)
-                                        .frame(width: 28, height: 28)
-
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(Color.white)
-                                }
-                                .overlay(
-                                    Circle()
-                                        .stroke(KosFlowColors.bgCanvas, lineWidth: 3)
-                                )
-                                .offset(x: 6, y: 6)
-                            }
-                        }
-
-                        VStack(spacing: 8) {
-                            Text(greetingEyebrow)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(KosFlowColors.textSecondary)
-
-                            Text("KosFlow Terkunci")
-                                .font(.system(size: 26, weight: .bold))
-                                .foregroundStyle(KosFlowColors.textPrimary)
-
-                            Text("Saldo dompet dan catatan keuanganmu tetap aman terlindungi.")
-                                .font(.system(size: 14, weight: .regular))
-                                .foregroundStyle(KosFlowColors.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: 270)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 2)
-                        }
-
-                        // 3. Soft Error Pill
-                        if let error = lockManager.lastAuthError {
-                            HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.circle.fill")
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text(error)
-                                    .font(.system(size: 13, weight: .medium))
-                            }
-                            .foregroundStyle(KosFlowColors.semanticDanger)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(
-                                Capsule()
-                                    .fill(KosFlowColors.semanticDanger.opacity(0.12))
+                        Image("SplashLogo")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: logoSize, height: logoSize)
+                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                    .stroke(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.35), lineWidth: 1)
                             )
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        }
+                            .shadow(
+                                color: Color.black.opacity(colorScheme == .dark ? 0.40 : 0.18),
+                                radius: 20,
+                                x: 0,
+                                y: 12
+                            )
+                            .padding(.bottom, logoToEyebrowSpacing)
                     }
-                    .offset(y: -24)
+                    .frame(height: washBodyHeight)
+
+                    // 2. Centered Editorial Text Block
+                    VStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(greetingEyebrow)
+                                .font(.system(size: 16, weight: .medium))
+                        }
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .padding(.bottom, 16)
+
+                        Text("KosFlow Terkunci")
+                            .font(.system(size: 28, weight: .bold))
+                            .lineSpacing(3)
+                            .foregroundStyle(KosFlowColors.textPrimary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 18)
+
+                        Text("Saldo dompet dan catatan keuanganmu tetap aman terlindungi.")
+                            .font(.system(size: 14, weight: .regular))
+                            .lineSpacing(3)
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 308)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     .padding(.horizontal, 24)
+                    .padding(.bottom, hasError ? 18 : 34)
 
-                    Spacer()
+                    // 3. Soft Error Pill
+                    if let error = lockManager.lastAuthError {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(error)
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .foregroundStyle(KosFlowColors.semanticDanger)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(
+                            Capsule()
+                                .fill(KosFlowColors.semanticDanger.opacity(0.12))
+                        )
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 16)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
 
-                    // 4. Bottom Action Stack + Passcode Fallback
-                    VStack(spacing: 12) {
+                    // 4. Bottom Action Stack (matching AuthView 16pt rounded cards)
+                    VStack(spacing: 14) {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             Task {
@@ -150,15 +143,30 @@ struct BiometricLockView: View {
                                 Text("Buka dengan \(lockManager.availableBiometryLabel)")
                                     .font(.system(size: 16, weight: .semibold))
                             }
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(colorScheme == .dark ? Color(hex: 0x111113) : Color.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 54)
                             .background(
-                                Capsule()
-                                    .fill(KosFlowColors.accentPrimary)
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: colorScheme == .dark
+                                                ? [Color(hex: 0xF5F5F7), Color(hex: 0xE5E5EA)]
+                                                : [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .stroke(
+                                                Color.white.opacity(colorScheme == .dark ? 0.20 : 0.08),
+                                                lineWidth: 1
+                                            )
+                                    )
                             )
                             .shadow(
-                                color: KosFlowColors.accentPrimary.opacity(0.24),
+                                color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.18),
                                 radius: 12,
                                 x: 0,
                                 y: 6
@@ -172,16 +180,28 @@ struct BiometricLockView: View {
                                 _ = await lockManager.unlockWithPasscode()
                             }
                         } label: {
-                            Text("Gunakan Kode Sandi iPhone")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(KosFlowColors.textSecondary)
-                                .frame(minHeight: 36)
-                                .contentShape(Rectangle())
+                            HStack(spacing: 10) {
+                                Image(systemName: "key.fill")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text("Gunakan Kode Sandi iPhone")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            .foregroundStyle(KosFlowColors.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(KosFlowColors.bgCard)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                                    )
+                            )
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 24)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }

@@ -63,7 +63,7 @@ struct WalletBrand: Identifiable, Hashable {
     }
 
     var secondaryForeground: Color {
-        isLightSurface ? Color(hex: 0x111318).opacity(0.68) : Color.white.opacity(0.75)
+        isLightSurface ? Color(hex: 0x111318).opacity(0.66) : Color.white.opacity(0.75)
     }
 
     var assetImageName: String {
@@ -76,16 +76,18 @@ enum WalletBrandCatalog {
     static let customEWalletCode = "ewallet_other"
     static let cashCode = "cash"
 
+    // Card surface colors are calibrated specifically so each official transparent logo
+    // renders cleanly with strong contrast directly on the card without a white sticker box.
     static let indonesianBanks: [WalletBrand] = [
         WalletBrand(
             code: "bca",
             displayName: "BCA",
             shortMark: "BCA",
             walletType: .bank,
-            gradientStartHex: 0x00529C,
-            gradientEndHex: 0x003268,
-            accentHex: 0x38BDF8,
-            isLightSurface: false,
+            gradientStartHex: 0xE6F1FC,
+            gradientEndHex: 0xC8DFF8,
+            accentHex: 0x00529C,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -93,10 +95,10 @@ enum WalletBrandCatalog {
             displayName: "Mandiri",
             shortMark: "MDR",
             walletType: .bank,
-            gradientStartHex: 0x003D79,
-            gradientEndHex: 0x00244D,
-            accentHex: 0xFBBF24,
-            isLightSurface: false,
+            gradientStartHex: 0xECF3FB,
+            gradientEndHex: 0xD3E2F4,
+            accentHex: 0x003D79,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -104,10 +106,10 @@ enum WalletBrandCatalog {
             displayName: "BRI",
             shortMark: "BRI",
             walletType: .bank,
-            gradientStartHex: 0x00529B,
-            gradientEndHex: 0x013468,
-            accentHex: 0xFB923C,
-            isLightSurface: false,
+            gradientStartHex: 0xEAF3FD,
+            gradientEndHex: 0xCEE1F9,
+            accentHex: 0x00529B,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -115,10 +117,10 @@ enum WalletBrandCatalog {
             displayName: "BNI",
             shortMark: "BNI",
             walletType: .bank,
-            gradientStartHex: 0xF15A23,
-            gradientEndHex: 0xB8390B,
-            accentHex: 0x14B8A6,
-            isLightSurface: false,
+            gradientStartHex: 0xEEF7F8,
+            gradientEndHex: 0xD4ECEE,
+            accentHex: 0xF15A23,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -126,10 +128,10 @@ enum WalletBrandCatalog {
             displayName: "BSI",
             shortMark: "BSI",
             walletType: .bank,
-            gradientStartHex: 0x00A39D,
-            gradientEndHex: 0x006E6A,
-            accentHex: 0xFACC15,
-            isLightSurface: false,
+            gradientStartHex: 0xE6F8F7,
+            gradientEndHex: 0xC9EEEB,
+            accentHex: 0x00A39D,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -137,10 +139,10 @@ enum WalletBrandCatalog {
             displayName: "CIMB Niaga",
             shortMark: "CIMB",
             walletType: .bank,
-            gradientStartHex: 0xB91C1C,
-            gradientEndHex: 0x7F1D1D,
-            accentHex: 0xFCA5A5,
-            isLightSurface: false,
+            gradientStartHex: 0xFCEEEF,
+            gradientEndHex: 0xF4D5D8,
+            accentHex: 0x991B1B,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -148,9 +150,9 @@ enum WalletBrandCatalog {
             displayName: "Bank Jago",
             shortMark: "JAGO",
             walletType: .bank,
-            gradientStartHex: 0xF59E0B,
-            gradientEndHex: 0xD97706,
-            accentHex: 0x2563EB,
+            gradientStartHex: 0xFEF5D1,
+            gradientEndHex: 0xFDE696,
+            accentHex: 0x111318,
             isLightSurface: true,
             isCustomFallback: false
         ),
@@ -159,10 +161,10 @@ enum WalletBrandCatalog {
             displayName: "SeaBank",
             shortMark: "SEA",
             walletType: .bank,
-            gradientStartHex: 0xFF6B00,
-            gradientEndHex: 0xCC4B00,
-            accentHex: 0xFDE68A,
-            isLightSurface: false,
+            gradientStartHex: 0xFFF2E6,
+            gradientEndHex: 0xFFE0C7,
+            accentHex: 0xFF6B00,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -170,10 +172,10 @@ enum WalletBrandCatalog {
             displayName: "blu by BCA Digital",
             shortMark: "blu",
             walletType: .bank,
-            gradientStartHex: 0x06B6D4,
-            gradientEndHex: 0x0284C7,
-            accentHex: 0xE0F2FE,
-            isLightSurface: false,
+            gradientStartHex: 0xE6FAFC,
+            gradientEndHex: 0xC8F0F6,
+            accentHex: 0x0284C7,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -181,10 +183,10 @@ enum WalletBrandCatalog {
             displayName: "Jenius",
             shortMark: "JNS",
             walletType: .bank,
-            gradientStartHex: 0x0EA5E9,
-            gradientEndHex: 0x0369A1,
-            accentHex: 0xBAE6FD,
-            isLightSurface: false,
+            gradientStartHex: 0xE7F6FE,
+            gradientEndHex: 0xC9EBFC,
+            accentHex: 0x0284C7,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -192,10 +194,10 @@ enum WalletBrandCatalog {
             displayName: "Bank Permata",
             shortMark: "PRM",
             walletType: .bank,
-            gradientStartHex: 0x15803D,
-            gradientEndHex: 0x14532D,
-            accentHex: 0x86EFAC,
-            isLightSurface: false,
+            gradientStartHex: 0xEEF3FB,
+            gradientEndHex: 0xD7E3F5,
+            accentHex: 0x0060FF,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -203,9 +205,9 @@ enum WalletBrandCatalog {
             displayName: "Bank Danamon",
             shortMark: "BDMN",
             walletType: .bank,
-            gradientStartHex: 0xEAB308,
-            gradientEndHex: 0xCA8A04,
-            accentHex: 0x166534,
+            gradientStartHex: 0xFFF9E5,
+            gradientEndHex: 0xFCEEC2,
+            accentHex: 0x046A38,
             isLightSurface: true,
             isCustomFallback: false
         ),
@@ -214,10 +216,10 @@ enum WalletBrandCatalog {
             displayName: "OCBC",
             shortMark: "OCBC",
             walletType: .bank,
-            gradientStartHex: 0xDC2626,
-            gradientEndHex: 0x991B1B,
-            accentHex: 0xFEE2E2,
-            isLightSurface: false,
+            gradientStartHex: 0xFDF0F0,
+            gradientEndHex: 0xF8D6D8,
+            accentHex: 0xDC2626,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -225,10 +227,10 @@ enum WalletBrandCatalog {
             displayName: "Bank Mega",
             shortMark: "MEGA",
             walletType: .bank,
-            gradientStartHex: 0xEA580C,
-            gradientEndHex: 0x9A3412,
-            accentHex: 0xFED7AA,
-            isLightSurface: false,
+            gradientStartHex: 0xFFF6EB,
+            gradientEndHex: 0xFDE7C8,
+            accentHex: 0xEA580C,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -236,8 +238,8 @@ enum WalletBrandCatalog {
             displayName: "Bank Neo (BNC)",
             shortMark: "NEO",
             walletType: .bank,
-            gradientStartHex: 0xFACC15,
-            gradientEndHex: 0xEAB308,
+            gradientStartHex: 0xFEFCE8,
+            gradientEndHex: 0xFDE98D,
             accentHex: 0x1F2937,
             isLightSurface: true,
             isCustomFallback: false
@@ -247,10 +249,10 @@ enum WalletBrandCatalog {
             displayName: "Allo Bank",
             shortMark: "ALLO",
             walletType: .bank,
-            gradientStartHex: 0x4F46E5,
-            gradientEndHex: 0x312E81,
-            accentHex: 0xC7D2FE,
-            isLightSurface: false,
+            gradientStartHex: 0xF3EFFD,
+            gradientEndHex: 0xE2D7F9,
+            accentHex: 0x4F46E5,
+            isLightSurface: true,
             isCustomFallback: false
         ),
     ]
@@ -273,10 +275,10 @@ enum WalletBrandCatalog {
             displayName: "GoPay",
             shortMark: "GP",
             walletType: .ewallet,
-            gradientStartHex: 0x00AED6,
-            gradientEndHex: 0x007A99,
-            accentHex: 0xCCFBF1,
-            isLightSurface: false,
+            gradientStartHex: 0xE6F9FD,
+            gradientEndHex: 0xC8EFF7,
+            accentHex: 0x00AED6,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -284,10 +286,10 @@ enum WalletBrandCatalog {
             displayName: "OVO",
             shortMark: "OVO",
             walletType: .ewallet,
-            gradientStartHex: 0x4C3494,
-            gradientEndHex: 0x2E1C66,
-            accentHex: 0xC4B5FD,
-            isLightSurface: false,
+            gradientStartHex: 0xF2EDFC,
+            gradientEndHex: 0xDFD3F6,
+            accentHex: 0x4C3494,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -295,10 +297,10 @@ enum WalletBrandCatalog {
             displayName: "DANA",
             shortMark: "DANA",
             walletType: .ewallet,
-            gradientStartHex: 0x118EEA,
-            gradientEndHex: 0x0A5CA8,
-            accentHex: 0xBAE6FD,
-            isLightSurface: false,
+            gradientStartHex: 0xE8F4FE,
+            gradientEndHex: 0xCBE6FC,
+            accentHex: 0x118EEA,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -306,10 +308,10 @@ enum WalletBrandCatalog {
             displayName: "ShopeePay",
             shortMark: "SPay",
             walletType: .ewallet,
-            gradientStartHex: 0xEE4D2D,
-            gradientEndHex: 0xB82D12,
-            accentHex: 0xFED7AA,
-            isLightSurface: false,
+            gradientStartHex: 0xFEEFEB,
+            gradientEndHex: 0xFCD9D0,
+            accentHex: 0xEE4D2D,
+            isLightSurface: true,
             isCustomFallback: false
         ),
         WalletBrand(
@@ -317,10 +319,10 @@ enum WalletBrandCatalog {
             displayName: "LinkAja",
             shortMark: "LA",
             walletType: .ewallet,
-            gradientStartHex: 0xE11D48,
-            gradientEndHex: 0x9F1239,
-            accentHex: 0xFECDD3,
-            isLightSurface: false,
+            gradientStartHex: 0xFEF0F0,
+            gradientEndHex: 0xFAD7D7,
+            accentHex: 0xE11D48,
+            isLightSurface: true,
             isCustomFallback: false
         ),
     ]
@@ -413,7 +415,7 @@ enum WalletBrandCatalog {
     }
 }
 
-// MARK: - Brand Logo Badge
+// MARK: - Brand Logo Badge (No White Sticker Background)
 
 struct WalletBrandLogoView: View {
     let brand: WalletBrand
@@ -423,27 +425,39 @@ struct WalletBrandLogoView: View {
     var body: some View {
         if let uiImage = UIImage(named: brand.assetImageName) {
             let isSquareMark = brand.code == "linkaja"
-            let badgeWidth = isSquareMark ? size : size * 1.56
-            let corner = size * 0.28
+            let targetWidth = isSquareMark ? size : size * 1.56
 
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFit()
-                .padding(.horizontal, isSquareMark ? size * 0.14 : size * 0.18)
-                .padding(.vertical, size * 0.14)
-                .frame(width: badgeWidth, height: size)
-                .background(
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .fill(Color.white)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .stroke(
-                            onCardSurface ? Color.white.opacity(0.35) : Color.black.opacity(0.08),
-                            lineWidth: 1
-                        )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            if onCardSurface {
+                // Directly on the card gradient surface with zero white sticker background
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: targetWidth, height: size * 0.86)
+                    .clipShape(RoundedRectangle(cornerRadius: isSquareMark ? size * 0.24 : 0, style: .continuous))
+            } else {
+                // In pickers/lists: tinted with the brand's own harmonious card gradient instead of plain white
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(.horizontal, isSquareMark ? size * 0.14 : size * 0.18)
+                    .padding(.vertical, size * 0.14)
+                    .frame(width: targetWidth, height: size)
+                    .background(
+                        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: brand.gradientColors,
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                            .stroke(Color(hex: brand.accentHex).opacity(0.22), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            }
         } else {
             vectorEmblem
                 .frame(width: size, height: size)
@@ -453,11 +467,8 @@ struct WalletBrandLogoView: View {
     @ViewBuilder
     private var vectorEmblem: some View {
         let badgeBg: Color = onCardSurface
-            ? (brand.isLightSurface ? Color.black.opacity(0.10) : Color.white.opacity(0.18))
+            ? (brand.isLightSurface ? Color.black.opacity(0.08) : Color.white.opacity(0.18))
             : Color(hex: brand.gradientStartHex)
-        let glyphFg: Color = onCardSurface
-            ? brand.primaryForeground
-            : brand.primaryForeground
 
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
@@ -472,50 +483,13 @@ struct WalletBrandLogoView: View {
                         )
                 )
 
-            emblemContent(foreground: glyphFg)
+            emblemContent(foreground: brand.primaryForeground)
         }
     }
 
     @ViewBuilder
     private func emblemContent(foreground: Color) -> some View {
         switch brand.code {
-        case "bca":
-            ZStack {
-                Circle()
-                    .trim(from: 0.08, to: 0.92)
-                    .stroke(foreground, style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round))
-                    .frame(width: size * 0.62, height: size * 0.62)
-                Text("BCA")
-                    .font(.system(size: size * 0.24, weight: .heavy, design: .rounded))
-                    .foregroundStyle(foreground)
-            }
-        case "mandiri":
-            VStack(spacing: size * 0.05) {
-                Capsule()
-                    .fill(Color(hex: brand.accentHex))
-                    .frame(width: size * 0.56, height: size * 0.11)
-                    .rotationEffect(.degrees(-8))
-                Text("mdr")
-                    .font(.system(size: size * 0.27, weight: .bold, design: .rounded))
-                    .foregroundStyle(foreground)
-            }
-        case "ovo":
-            Circle()
-                .stroke(foreground, lineWidth: size * 0.16)
-                .frame(width: size * 0.46, height: size * 0.46)
-        case "dana":
-            VStack(spacing: size * 0.06) {
-                Capsule()
-                    .fill(foreground)
-                    .frame(width: size * 0.54, height: size * 0.14)
-                Capsule()
-                    .fill(foreground.opacity(0.75))
-                    .frame(width: size * 0.38, height: size * 0.12)
-            }
-        case "jago", "blu":
-            Text(brand.shortMark)
-                .font(.system(size: size * 0.29, weight: .heavy, design: .rounded))
-                .foregroundStyle(foreground)
         case WalletBrandCatalog.cashCode:
             Image(systemName: "banknote.fill")
                 .font(.system(size: size * 0.44, weight: .semibold))
@@ -530,19 +504,11 @@ struct WalletBrandLogoView: View {
                 .foregroundStyle(foreground)
         default:
             Text(brand.shortMark)
-                .font(.system(size: monogramSize, weight: .heavy, design: .rounded))
+                .font(.system(size: size * 0.28, weight: .heavy, design: .rounded))
                 .foregroundStyle(foreground)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .padding(.horizontal, 2)
-        }
-    }
-
-    private var monogramSize: CGFloat {
-        switch brand.shortMark.count {
-        case 1...2: return size * 0.38
-        case 3: return size * 0.30
-        default: return size * 0.24
         }
     }
 }

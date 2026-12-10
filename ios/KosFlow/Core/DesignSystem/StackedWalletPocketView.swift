@@ -9,8 +9,14 @@ struct StackedWalletPocketView: View {
     let onSetDefault: (WalletDTO) -> Void
     let onSelectFromAllSheet: () -> Void
 
+    /// Two-step selection state:
+    /// 1st tap on a back card -> card slides/pops up slightly (`peekingCardId = wallet.id`)
+    /// 2nd tap on that raised card -> switches active card into the front pocket
+    @State private var peekingCardId: String?
+
     private let maxVisibleCards = 4
     private let peekStepY: CGFloat = 40
+    private let peekRaiseLiftY: CGFloat = 26
     private let cardHeight: CGFloat = 178
     private let pocketHeight: CGFloat = 122
 
@@ -36,30 +42,32 @@ struct StackedWalletPocketView: View {
         CGFloat(max(0, orderedVisibleCards.count - 1)) * peekStepY
     }
 
+    private var extraHeadroomForPeekLift: CGFloat {
+        orderedVisibleCards.count > 1 ? peekRaiseLiftY : 0
+    }
+
     private var containerHeight: CGFloat {
-        cardHeight + 34 + stackExtraTopHeight
+        cardHeight + 34 + stackExtraTopHeight + extraHeadroomForPeekLift
     }
 
     var body: some View {
         VStack(spacing: 12) {
             ZStack(alignment: .bottom) {
-                // Layered cards tucked behind the leather pocket.
-                // Using layout padding instead of offset keeps each card's real hit-test bounds
-                // aligned 1:1 with its visible peeking band inside the SwiftUI List.
                 ForEach(Array(orderedVisibleCards.enumerated()), id: \.element.id) { depthIndex, wallet in
                     let brand = WalletBrandCatalog.resolve(for: wallet)
                     let isFront = depthIndex == 0
-                    let bottomPadding = CGFloat(depthIndex) * peekStepY + 34
-                    let horizontalInset = CGFloat(depthIndex) * 7
+                    let isPeeking = !isFront && peekingCardId == wallet.id
+                    let bottomPadding = CGFloat(depthIndex) * peekStepY + 34 + (isPeeking ? peekRaiseLiftY : 0)
+                    let horizontalInset = isPeeking ? max(0, CGFloat(depthIndex) * 7 - 4) : CGFloat(depthIndex) * 7
 
                     Button {
-                        guard !isFront else { return }
-                        selectWallet(wallet)
+                        handleCardTap(wallet: wallet, isFront: isFront)
                     } label: {
                         stackedCardLayer(
                             wallet: wallet,
                             brand: brand,
-                            isFront: isFront
+                            isFront: isFront,
+                            isPeeking: isPeeking
                         )
                     }
                     .buttonStyle(.borderless)
@@ -72,7 +80,7 @@ struct StackedWalletPocketView: View {
                     .accessibilityLabel(
                         isFront
                             ? "\(wallet.name), kartu aktif"
-                            : "Pilih kartu \(wallet.name)"
+                            : (isPeeking ? "Ketuk lagi untuk membuka kartu \(wallet.name)" : "Tarik kartu \(wallet.name)")
                     )
                 }
 
@@ -80,17 +88,32 @@ struct StackedWalletPocketView: View {
                 if let activeWallet {
                     foregroundLeatherPocket(activeWallet: activeWallet)
                         .zIndex(Double(orderedVisibleCards.count + 5))
+                        .onTapGesture {
+                            if peekingCardId != nil {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                                    peekingCardId = nil
+                                }
+                            }
+                        }
                 }
             }
             .frame(height: containerHeight, alignment: .bottom)
             .animation(
+                reduceMotion ? .none : .spring(response: 0.38, dampingFraction: 0.76),
+                value: peekingCardId
+            )
+            .animation(
                 reduceMotion ? .none : .spring(response: 0.44, dampingFraction: 0.78),
                 value: activeWallet?.id
             )
+            .onChange(of: selectedWalletId) { _, _ in
+                peekingCardId = nil
+            }
 
             if wallets.count >= 2 {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    peekingCardId = nil
                     onSelectFromAllSheet()
                 } label: {
                     HStack(spacing: 5) {
@@ -113,7 +136,8 @@ struct StackedWalletPocketView: View {
     private func stackedCardLayer(
         wallet: WalletDTO,
         brand: WalletBrand,
-        isFront: Bool
+        isFront: Bool,
+        isPeeking: Bool
     ) -> some View {
         let cardNumberDisplay = WalletCardNumberFormatter.displayText(
             cardNumber: wallet.cardNumber,
@@ -136,7 +160,7 @@ struct StackedWalletPocketView: View {
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(brand.isLightSurface ? 0.30 : 0.16),
+                                    Color.white.opacity(brand.isLightSurface ? 0.42 : 0.16),
                                     Color.clear,
                                 ],
                                 startPoint: .top,
@@ -146,13 +170,18 @@ struct StackedWalletPocketView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.white.opacity(isFront ? 0.24 : 0.16), lineWidth: 1)
+                        .stroke(
+                            isPeeking
+                                ? KosFlowColors.accentPrimary.opacity(0.65)
+                                : (brand.isLightSurface ? Color.black.opacity(0.08) : Color.white.opacity(isFront ? 0.24 : 0.16)),
+                            lineWidth: isPeeking ? 1.5 : 1
+                        )
                 )
                 .shadow(
-                    color: Color.black.opacity(isFront ? 0.18 : 0.12),
-                    radius: isFront ? 10 : 6,
+                    color: Color.black.opacity(isFront ? 0.18 : (isPeeking ? 0.22 : 0.10)),
+                    radius: isFront ? 10 : (isPeeking ? 12 : 6),
                     x: 0,
-                    y: 4
+                    y: isPeeking ? 6 : 4
                 )
 
             HStack(alignment: .center, spacing: 10) {
@@ -183,6 +212,17 @@ struct StackedWalletPocketView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
+                } else if isPeeking {
+                    HStack(spacing: 4) {
+                        Text("Pilih")
+                            .font(.system(size: 11, weight: .semibold))
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(KosFlowColors.accentPrimary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.14)))
                 } else {
                     Text(peekingHint)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -305,15 +345,32 @@ struct StackedWalletPocketView: View {
         }
     }
 
-    // MARK: - Selection Helper
+    // MARK: - Two-Step Card Swap Handler
 
-    private func selectWallet(_ wallet: WalletDTO) {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        if reduceMotion {
-            selectedWalletId = wallet.id
-        } else {
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.78)) {
+    private func handleCardTap(wallet: WalletDTO, isFront: Bool) {
+        guard !isFront else { return }
+
+        if peekingCardId == wallet.id {
+            // Second tap: swap card into front slot
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            if reduceMotion {
+                peekingCardId = nil
                 selectedWalletId = wallet.id
+            } else {
+                withAnimation(.spring(response: 0.44, dampingFraction: 0.78)) {
+                    peekingCardId = nil
+                    selectedWalletId = wallet.id
+                }
+            }
+        } else {
+            // First tap: raise back card slightly to preview/confirm
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if reduceMotion {
+                peekingCardId = wallet.id
+            } else {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
+                    peekingCardId = wallet.id
+                }
             }
         }
     }

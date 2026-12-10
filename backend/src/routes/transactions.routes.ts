@@ -5,6 +5,7 @@ import { categories, groupMembers, transactions, wallets } from '../db/schema.js
 import { getBillingCycleRange } from '../lib/date-cycle.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import { getUserPaydayDay } from '../services/account.service.js';
+import { getPersonalBurdenForCycle } from '../services/budget.service.js';
 import { AppError } from '../services/errors.js';
 import {
   createGroupSplitExpense,
@@ -529,48 +530,47 @@ dashboardRoutes.openapi(dashboardSummaryRoute, async (c) => {
   const paydayDay = await getUserPaydayDay(userId);
   const { periodMonth, start, end } = getBillingCycleRange(month, paydayDay);
 
-  const [walletAgg] = await db
-    .select({
-      totalBalance: sql<number>`COALESCE(SUM(${wallets.balanceIdr}), 0)::bigint`,
-    })
-    .from(wallets)
-    .where(and(eq(wallets.userId, userId), eq(wallets.isArchived, false)));
-
-  const [incomeAgg] = await db
-    .select({
-      totalIncome: sql<number>`COALESCE(SUM(${transactions.totalAmountIdr}), 0)::bigint`,
-    })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        eq(transactions.type, 'income'),
-        gte(transactions.occurredAt, start),
-        lt(transactions.occurredAt, end),
-        isNull(transactions.deletedAt)
-      )
-    );
-
-  const [expenseAgg] = await db
-    .select({
-      totalExpense: sql<number>`COALESCE(SUM(${transactions.personalShareIdr}), 0)::bigint`,
-    })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        inArray(transactions.type, ['expense', 'group_split']),
-        gte(transactions.occurredAt, start),
-        lt(transactions.occurredAt, end),
-        isNull(transactions.deletedAt)
-      )
-    );
-
-  // Aggregate net receivable / payable across user's active groups
-  const myMemberships = await db
-    .select({ groupId: groupMembers.groupId, memberId: groupMembers.id })
-    .from(groupMembers)
-    .where(and(eq(groupMembers.userId, userId), eq(groupMembers.isActive, true)));
+  const [[walletAgg], [incomeAgg], [expenseAgg], personalBurden, myMemberships] = await Promise.all([
+    db
+      .select({
+        totalBalance: sql<number>`COALESCE(SUM(${wallets.balanceIdr}), 0)::bigint`,
+      })
+      .from(wallets)
+      .where(and(eq(wallets.userId, userId), eq(wallets.isArchived, false))),
+    db
+      .select({
+        totalIncome: sql<number>`COALESCE(SUM(${transactions.totalAmountIdr}), 0)::bigint`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          eq(transactions.type, 'income'),
+          gte(transactions.occurredAt, start),
+          lt(transactions.occurredAt, end),
+          isNull(transactions.deletedAt)
+        )
+      ),
+    db
+      .select({
+        totalExpense: sql<number>`COALESCE(SUM(${transactions.personalShareIdr}), 0)::bigint`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          inArray(transactions.type, ['expense', 'group_split']),
+          gte(transactions.occurredAt, start),
+          lt(transactions.occurredAt, end),
+          isNull(transactions.deletedAt)
+        )
+      ),
+    getPersonalBurdenForCycle(userId, periodMonth, start, end),
+    db
+      .select({ groupId: groupMembers.groupId, memberId: groupMembers.id })
+      .from(groupMembers)
+      .where(and(eq(groupMembers.userId, userId), eq(groupMembers.isActive, true))),
+  ]);
 
   let totalReceivableIdr = 0;
   let totalPayableIdr = 0;
@@ -598,6 +598,8 @@ dashboardRoutes.openapi(dashboardSummaryRoute, async (c) => {
       totalWalletBalanceIdr,
       monthlyIncomeIdr,
       monthlyExpenseIdr,
+      monthlyBudgetLimitIdr: personalBurden.monthlyBudgetLimitIdr,
+      monthlyPersonalBurdenActualIdr: personalBurden.monthlyPersonalBurdenActualIdr,
       netCashflowIdr: monthlyIncomeIdr - monthlyExpenseIdr,
       totalReceivableIdr,
       totalPayableIdr,

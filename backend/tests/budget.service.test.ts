@@ -119,6 +119,59 @@ describe('computeFiveBucketSummary', () => {
     assert.equal(summary.totalRemainingExpenseIdr, -50_000);
     assert.equal(summary.status, 'over_budget');
   });
+
+  it('menghitung personalBurdenLimitIdr dan personalBurdenActualIdr hanya dari expense + bill + debt (mengecualikan savings & income)', () => {
+    const expectedByCategoryId = new Map<string, number>([
+      ['cat-income', 5_000_000],
+      ['cat-food', 600_000],
+      ['cat-rent', 1_200_000],
+      ['cat-debt', 300_000],
+      ['cat-save', 900_000],
+    ]);
+
+    const summary = computeFiveBucketSummary({
+      month: '2026-12',
+      rolloverBalanceIdr: 0,
+      categories: SAMPLE_CATEGORIES,
+      expectedByCategoryId,
+      transactionsInMonth: [
+        { type: 'income', categoryId: 'cat-income', totalAmountIdr: 5_000_000, personalShareIdr: 0 },
+        { type: 'expense', categoryId: 'cat-food', totalAmountIdr: 400_000, personalShareIdr: 400_000 },
+        { type: 'group_split', categoryId: 'cat-rent', totalAmountIdr: 1_500_000, personalShareIdr: 500_000 },
+        { type: 'expense', categoryId: 'cat-debt', totalAmountIdr: 250_000, personalShareIdr: 250_000 },
+        // Tabungan tidak boleh dihitung ke personalBurdenActualIdr
+        { type: 'expense', categoryId: 'cat-save', totalAmountIdr: 700_000, personalShareIdr: 700_000 },
+        // Pengeluaran tanpa kategori masuk ke bucket expense -> ikut dihitung
+        { type: 'expense', categoryId: null, totalAmountIdr: 50_000, personalShareIdr: 50_000 },
+        { type: 'transfer', categoryId: null, totalAmountIdr: 300_000, personalShareIdr: 0 },
+      ],
+    });
+
+    // Total seluruh pos keluar (termasuk savings)
+    assert.equal(summary.totalExpectedExpenseIdr, 3_000_000);
+    assert.equal(summary.totalActualExpenseIdr, 1_900_000);
+
+    // Batas & Beban Pribadi hanya expense (600k) + bill (1.2m) + debt (300k) = 2.100.000
+    assert.equal(summary.personalBurdenLimitIdr, 2_100_000);
+    // Realisasi Beban Pribadi: 400k + 500k (personalShare) + 250k + 50k (uncategorized) = 1.200.000
+    assert.equal(summary.personalBurdenActualIdr, 1_200_000);
+  });
+
+  it('mengembalikan personalBurdenLimitIdr === 0 jika belum ada target kategori yang diatur', () => {
+    const summary = computeFiveBucketSummary({
+      month: '2026-12',
+      rolloverBalanceIdr: 0,
+      categories: SAMPLE_CATEGORIES,
+      expectedByCategoryId: new Map<string, number>(),
+      transactionsInMonth: [
+        { type: 'expense', categoryId: 'cat-food', totalAmountIdr: 75_000, personalShareIdr: 75_000 },
+        { type: 'expense', categoryId: 'cat-save', totalAmountIdr: 200_000, personalShareIdr: 200_000 },
+      ],
+    });
+
+    assert.equal(summary.personalBurdenLimitIdr, 0);
+    assert.equal(summary.personalBurdenActualIdr, 75_000);
+  });
 });
 
 describe('computeMonthlyAnalytics', () => {

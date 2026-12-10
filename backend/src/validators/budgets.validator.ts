@@ -52,6 +52,8 @@ export const BudgetsSummaryResponseSchema = z
     totalExpectedExpenseIdr: NonNegativeIdrSchema,
     totalActualExpenseIdr: NonNegativeIdrSchema,
     totalRemainingExpenseIdr: SignedIdrSchema,
+    personalBurdenLimitIdr: NonNegativeIdrSchema,
+    personalBurdenActualIdr: NonNegativeIdrSchema,
     status: BudgetStatusSchema,
     buckets: z.array(BucketSummaryDtoSchema),
     categories: z.array(CategoryBudgetBreakdownDtoSchema),

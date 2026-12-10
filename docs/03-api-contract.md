@@ -62,7 +62,7 @@ Status kode standar:
 | `POST` | `/api/v1/transactions` | Bearer JWT (Owner) | Catat `income`, `expense`, `transfer`, `group_split`, atau transaksi Apple Shortcut |
 | `GET` | `/api/v1/transactions/:id` | Bearer JWT (Owner / Group Member) | Detail lengkap transaksi beserta item, split, dan rekening tujuan pentalang |
 | `DELETE` | `/api/v1/transactions/:id` | Bearer JWT (Owner / Group Admin) | Soft-delete transaksi + pembalikan saldo dompet, `expense_splits`, `bill_payments`, dan `goal_contributions` secara ACID (`409` jika split sudah ada pelunasan) |
-| `GET` | `/api/v1/dashboard/summary` | Bearer JWT (Owner) | Ringkasan siklus gajian (`?month=YYYY-MM`): total saldo dompet, pemasukan, beban pribadi (`personalShareIdr`), cashflow bersih, total piutang, total utang |
+| `GET` | `/api/v1/dashboard/summary` | Bearer JWT (Owner) | Ringkasan siklus gajian (`?month=YYYY-MM`): total saldo dompet, pemasukan, beban pribadi (`personalShareIdr`), `monthlyBudgetLimitIdr` & `monthlyPersonalBurdenActualIdr` (`expense + bill + debt`), cashflow bersih, total piutang, total utang |
 
 ### D. Groups (`backend/src/routes/groups.routes.ts`)
 | Method | Endpoint | Auth | Rate Limit | Deskripsi |
@@ -90,7 +90,7 @@ Status kode standar:
 ### F. Budgets — 5-Bucket Planning (`backend/src/routes/budgets.routes.ts`)
 | Method | Endpoint | Auth | Deskripsi |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/budgets` | Bearer JWT (Owner) | Ringkasan anggaran 5-bucket (`?month=YYYY-MM`): `rolloverBalanceIdr`, ringkasan per bucket, status `on_track`/`over_budget`, serta breakdown & daftar kategori |
+| `GET` | `/api/v1/budgets` | Bearer JWT (Owner) | Ringkasan anggaran 5-bucket (`?month=YYYY-MM`): `rolloverBalanceIdr`, `personalBurdenLimitIdr`, `personalBurdenActualIdr`, ringkasan per bucket, status `on_track`/`over_budget`, serta breakdown & daftar kategori |
 | `PUT` | `/api/v1/budgets` | Bearer JWT (Owner) | Simpan/perbarui target anggaran (`expectedAmountIdr`) per kategori untuk bulan `YYYY-MM` |
 
 ### G. Recurring Bills & Debt Tracker (`backend/src/routes/bills.routes.ts`)
@@ -135,6 +135,8 @@ Status kode standar:
   "totalExpectedExpenseIdr": 2500000,
   "totalActualExpenseIdr": 1450000,
   "totalRemainingExpenseIdr": 1050000,
+  "personalBurdenLimitIdr": 2000000,
+  "personalBurdenActualIdr": 1200000,
   "status": "on_track",
   "buckets": [
     {
@@ -161,6 +163,8 @@ Status kode standar:
   ]
 }
 ```
+- `personalBurdenLimitIdr` menjumlahkan `expectedIdr` khusus bucket `expense`, `bill`, dan `debt` (`0` bila belum diatur), konsisten dengan `monthlyBudgetLimitIdr` pada `GET /api/v1/dashboard/summary`.
+- `personalBurdenActualIdr` menjumlahkan `actualIdr` (`personalShareIdr`) khusus bucket `expense`, `bill`, dan `debt`, konsisten dengan `monthlyPersonalBurdenActualIdr` pada `GET /api/v1/dashboard/summary`.
 - **Request `PUT /api/v1/budgets`:**
 ```json
 {

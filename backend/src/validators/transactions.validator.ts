@@ -153,6 +153,8 @@ export const DashboardSummaryResponseSchema = z
     totalWalletBalanceIdr: SignedIdrSchema,
     monthlyIncomeIdr: NonNegativeIdrSchema,
     monthlyExpenseIdr: NonNegativeIdrSchema,
+    monthlyBudgetLimitIdr: NonNegativeIdrSchema,
+    monthlyPersonalBurdenActualIdr: NonNegativeIdrSchema,
     netCashflowIdr: SignedIdrSchema,
     totalReceivableIdr: NonNegativeIdrSchema,
     totalPayableIdr: NonNegativeIdrSchema,

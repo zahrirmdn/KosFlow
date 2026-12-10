@@ -32,6 +32,12 @@ const EXPENDITURE_BUCKETS: ReadonlySet<CategoryBucket> = new Set([
   'savings',
 ]);
 
+export const PERSONAL_BURDEN_BUCKETS: ReadonlySet<CategoryBucket> = new Set([
+  'expense',
+  'bill',
+  'debt',
+]);
+
 // ============================================================================
 // Pure Date / WIB Month Helpers
 // ============================================================================
@@ -157,6 +163,8 @@ export interface FiveBucketSummaryResult {
   totalExpectedExpenseIdr: number;
   totalActualExpenseIdr: number;
   totalRemainingExpenseIdr: number;
+  personalBurdenLimitIdr: number;
+  personalBurdenActualIdr: number;
   status: BudgetStatus;
   buckets: BucketSummaryItem[];
   categories: CategoryBudgetBreakdownItem[];
@@ -259,10 +267,16 @@ export function computeFiveBucketSummary(input: {
 
   let totalExpectedExpenseIdr = 0;
   let totalActualExpenseIdr = 0;
+  let personalBurdenLimitIdr = 0;
+  let personalBurdenActualIdr = 0;
   for (const b of buckets) {
     if (EXPENDITURE_BUCKETS.has(b.bucket)) {
       totalExpectedExpenseIdr += b.expectedIdr;
       totalActualExpenseIdr += b.actualIdr;
+    }
+    if (PERSONAL_BURDEN_BUCKETS.has(b.bucket)) {
+      personalBurdenLimitIdr += b.expectedIdr;
+      personalBurdenActualIdr += b.actualIdr;
     }
   }
 
@@ -272,6 +286,8 @@ export function computeFiveBucketSummary(input: {
     totalExpectedExpenseIdr,
     totalActualExpenseIdr,
     totalRemainingExpenseIdr: totalExpectedExpenseIdr - totalActualExpenseIdr,
+    personalBurdenLimitIdr,
+    personalBurdenActualIdr,
     status:
       totalExpectedExpenseIdr > 0 && totalActualExpenseIdr > totalExpectedExpenseIdr
         ? 'over_budget'
@@ -382,6 +398,54 @@ export async function getUserVisibleCategories(userId: string): Promise<Category
     .orderBy(asc(categories.createdAt), asc(categories.name));
 
   return rows;
+}
+
+export async function getPersonalBurdenForCycle(
+  userId: string,
+  periodMonth: string,
+  start: Date,
+  end: Date
+): Promise<{ monthlyBudgetLimitIdr: number; monthlyPersonalBurdenActualIdr: number }> {
+  const [visibleCategories, budgetRows, txsInMonth] = await Promise.all([
+    getUserVisibleCategories(userId),
+    db
+      .select({
+        categoryId: categoryBudgets.categoryId,
+        expectedAmountIdr: categoryBudgets.expectedAmountIdr,
+      })
+      .from(categoryBudgets)
+      .where(and(eq(categoryBudgets.userId, userId), eq(categoryBudgets.monthKey, periodMonth))),
+    db
+      .select({
+        type: transactions.type,
+        categoryId: transactions.categoryId,
+        totalAmountIdr: transactions.totalAmountIdr,
+        personalShareIdr: transactions.personalShareIdr,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          inArray(transactions.type, ['expense', 'group_split']),
+          gte(transactions.occurredAt, start),
+          lt(transactions.occurredAt, end),
+          isNull(transactions.deletedAt)
+        )
+      ),
+  ]);
+
+  const summary = computeFiveBucketSummary({
+    month: periodMonth,
+    rolloverBalanceIdr: 0,
+    categories: visibleCategories,
+    expectedByCategoryId: new Map(budgetRows.map((b) => [b.categoryId, b.expectedAmountIdr])),
+    transactionsInMonth: txsInMonth,
+  });
+
+  return {
+    monthlyBudgetLimitIdr: summary.personalBurdenLimitIdr,
+    monthlyPersonalBurdenActualIdr: summary.personalBurdenActualIdr,
+  };
 }
 
 export async function getMonthlyBudgetsSummary(

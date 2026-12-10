@@ -93,6 +93,8 @@ export const wallets = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     type: walletTypeEnum('type').notNull().default('bank'),
+    institutionCode: text('institution_code'),
+    cardNumber: text('card_number'),
     balanceIdr: bigint('balance_idr', { mode: 'number' }).notNull().default(0),
     isDefault: boolean('is_default').notNull().default(false),
     isArchived: boolean('is_archived').notNull().default(false),

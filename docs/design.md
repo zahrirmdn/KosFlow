@@ -113,8 +113,8 @@ Dokumen ini menjadi acuan visual dan interaksi tunggal bagi pengembangan antarmu
    * Strip **Tagihan Terdekat** (maksimal 3 tagihan belum lunas terdekat bulan ini dengan tombol cepat `Bayar` dan tautan `Kelola Semua` ke `BillsTrackerView`).
    * Daftar Transaksi Terbaru (dikelompokkan `Hari Ini` / `Kemarin`).
 2. **Tab 2 — Dompet (`WalletsView`)**:
-   * Carousel horizontal **Tactile Hero Wallet Card** (swipe antar Mandiri, BCA, GoPay, Tunai).
-   * Three-Column Quick Action Bar khusus dompet (`+ Dompet`, `Transfer`, `Arsipkan`).
+   * **Stacked Tactile Wallet Pocket** dengan tumpukan kartu bank/e-wallet/tunai berwarna khas & logo brand Indonesia yang terselip di dalam kantong kulit hitam matte (ketuk kartu belakang untuk animasi tukar kartu).
+   * Quick Action Bar khusus dompet (`+ Dompet`, `Transfer` jika `>= 2` dompet aktif, `Arsipkan`) serta tombol **Edit** di header mutasi.
    * Riwayat mutasi khusus dompet yang sedang terpilih.
 3. **Tab 3 — Grup Kos (`GroupsView` & `GroupDetailView`)**:
    * Kartu ringkasan grup aktif dengan kode undangan 6 karakter (tombol salin 1-tap) & tombol `+ Gabung / Buat Grup`.

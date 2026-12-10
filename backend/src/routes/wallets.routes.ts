@@ -10,6 +10,8 @@ import {
   UpdateWalletSchema,
   WalletIdParamSchema,
   WalletSchema,
+  normalizeOptionalCardNumber,
+  normalizeOptionalInstitutionCode,
 } from '../validators/wallets.validator.js';
 
 function serializeWallet(wallet: typeof wallets.$inferSelect) {
@@ -18,6 +20,8 @@ function serializeWallet(wallet: typeof wallets.$inferSelect) {
     userId: wallet.userId,
     name: wallet.name,
     type: wallet.type,
+    institutionCode: wallet.institutionCode ?? null,
+    cardNumber: wallet.cardNumber ?? null,
     balanceIdr: wallet.balanceIdr,
     isDefault: wallet.isDefault,
     isArchived: wallet.isArchived,
@@ -68,7 +72,7 @@ const createWalletRoute = createRoute({
   method: 'post',
   path: '/',
   tags: ['Wallets'],
-  summary: 'Buat dompet baru (mendukung isDefault untuk Apple Shortcuts)',
+  summary: 'Buat dompet baru (mendukung isDefault, institutionCode, dan cardNumber opsional)',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -112,6 +116,8 @@ walletsRoutes.openapi(createWalletRoute, async (c) => {
         userId,
         name: body.name,
         type: body.type,
+        institutionCode: normalizeOptionalInstitutionCode(body.institutionCode) ?? null,
+        cardNumber: normalizeOptionalCardNumber(body.cardNumber) ?? null,
         balanceIdr: body.initialBalanceIdr,
         isDefault: body.isDefault,
       })
@@ -185,11 +191,16 @@ walletsRoutes.openapi(updateWalletRoute, async (c) => {
         .where(and(eq(wallets.userId, userId), eq(wallets.isDefault, true)));
     }
 
+    const nextInstitutionCode = normalizeOptionalInstitutionCode(body.institutionCode);
+    const nextCardNumber = normalizeOptionalCardNumber(body.cardNumber);
+
     const [row] = await tx
       .update(wallets)
       .set({
         name: body.name ?? existing.name,
         type: body.type ?? existing.type,
+        institutionCode: nextInstitutionCode !== undefined ? nextInstitutionCode : existing.institutionCode,
+        cardNumber: nextCardNumber !== undefined ? nextCardNumber : existing.cardNumber,
         isDefault: nextIsDefault,
         isArchived: body.isArchived ?? existing.isArchived,
         updatedAt: new Date(),

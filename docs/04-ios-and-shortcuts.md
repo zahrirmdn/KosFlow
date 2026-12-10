@@ -100,3 +100,12 @@ Implementasi acuan: `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `ios/KosFlow
   - Baris transfer milik user pada kartu **Ringkasan Transfer (Debt Simplification)** di `GroupDetailView` menampilkan tombol **"Bayar"** langsung.
   - Membuka `SettlementSheetView` dalam keadaan terisi otomatis (*pre-filled* penerima kreditur & nominal utang pas) disertai kartu **Rekening Tujuan Pentalang** dan tombol **Salin 1-Tap**.
 
+## 9. Stacked Tactile Wallet, Katalog Bank Indonesia & Nomor Kartu (v2.2)
+
+- **Stacked Wallet Pocket (`StackedWalletPocketView.swift` & `WalletsView.swift`):**
+  - Kartu-kartu aktif ditampilkan bertumpuk secara vertikal di belakang satu kantong kulit hitam matte (`WalletPocketShape`), dengan kartu terpilih di depan dan kartu lainnya mengintip bertingkat di belakang.
+  - Mengetuk kartu belakang memicu animasi `.spring` halus untuk menukar posisi kartu aktif, memperbarui nominal saldo di kantong depan (`.numericText()`), dan memuat mutasi dompet terpilih.
+- **Katalog Brand Indonesia & Nomor Kartu (`WalletBrandCatalog.swift`):**
+  - Pada `WalletFormSheet`, tipe **Bank** menyediakan pemilih 16 bank umum Indonesia (BCA, Mandiri, BRI, BNI, BSI, CIMB Niaga, Bank Jago, SeaBank, blu, Jenius, Permata, Danamon, OCBC, Mega, Neo, Allo) beserta `"Bank Lainnya"`, dan tipe **E-Wallet** menyediakan GoPay, OVO, DANA, ShopeePay, LinkAja beserta `"E-Wallet Lainnya"`, lengkap dengan emblem logo vector & warna kartu khas.
+  - Mendukung input opsional **Nomor Kartu** (auto-format 4 digit, disimpan di `wallets.card_number`), serta otomatis ter-mask (`•••• •••• •••• XXXX`) saat `isBalanceHidden` aktif.
+

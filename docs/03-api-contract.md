@@ -51,9 +51,9 @@ Status kode standar:
 ### B. Wallets (`backend/src/routes/wallets.routes.ts`)
 | Method | Endpoint | Auth | Deskripsi |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/wallets` | Bearer JWT (Owner) | Daftar dompet aktif milik `userId` (`isDefault DESC, createdAt ASC`) |
-| `POST` | `/api/v1/wallets` | Bearer JWT (Owner) | Buat dompet (`cash`/`bank`/`ewallet`, `initialBalanceIdr`, `isDefault`) |
-| `PATCH` | `/api/v1/wallets/:id` | Bearer JWT (Owner) | Ubah nama/tipe, set `isDefault` (atomik 1 default per user), atau arsipkan (`isArchived`) |
+| `GET` | `/api/v1/wallets` | Bearer JWT (Owner) | Daftar dompet aktif milik `userId` (`isDefault DESC, createdAt ASC`) beserta `institutionCode` & `cardNumber` |
+| `POST` | `/api/v1/wallets` | Bearer JWT (Owner) | Buat dompet (`cash`/`bank`/`ewallet`, `initialBalanceIdr`, `isDefault`, opsional `institutionCode` & `cardNumber`) |
+| `PATCH` | `/api/v1/wallets/:id` | Bearer JWT (Owner) | Ubah nama/tipe/`institutionCode`/`cardNumber`, set `isDefault` (atomik 1 default per user), atau arsipkan (`isArchived`) |
 
 ### C. Transactions & Dashboard (`backend/src/routes/transactions.routes.ts`)
 | Method | Endpoint | Auth | Deskripsi |

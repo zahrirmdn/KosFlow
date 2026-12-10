@@ -2,7 +2,6 @@ import SwiftUI
 
 struct BudgetAnalyticsView: View {
     @State private var viewModel: BudgetAnalyticsViewModel
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
 
     @State private var showEditBudgetSheet = false
     @State private var preselectedCategoryId: String? = nil
@@ -187,14 +186,14 @@ struct BudgetAnalyticsView: View {
             HStack(spacing: 10) {
                 insetMetricTile(
                     title: "Sisa Bulan Lalu",
-                    value: RupiahFormatter.string(from: summary.rolloverBalanceIdr, hidden: isBalanceHidden),
+                    value: RupiahFormatter.string(from: summary.rolloverBalanceIdr),
                     tint: KosFlowColors.textPrimary
                 )
 
                 insetMetricTile(
                     title: "Sisa Anggaran",
                     value: hasOutflowTarget
-                        ? RupiahFormatter.string(from: summary.totalRemainingExpenseIdr, hidden: isBalanceHidden)
+                        ? RupiahFormatter.string(from: summary.totalRemainingExpenseIdr)
                         : "Belum diatur",
                     tint: !hasOutflowTarget
                         ? KosFlowColors.textSecondary
@@ -211,7 +210,7 @@ struct BudgetAnalyticsView: View {
                             .foregroundStyle(KosFlowColors.textSecondary)
                         Spacer()
                         Text(
-                            "\(RupiahFormatter.string(from: summary.totalActualExpenseIdr, hidden: isBalanceHidden)) / \(RupiahFormatter.string(from: summary.totalExpectedExpenseIdr, hidden: isBalanceHidden))"
+                            "\(RupiahFormatter.string(from: summary.totalActualExpenseIdr)) / \(RupiahFormatter.string(from: summary.totalExpectedExpenseIdr))"
                         )
                         .font(.system(size: 12, weight: .semibold))
                         .monospacedDigit()
@@ -358,7 +357,7 @@ struct BudgetAnalyticsView: View {
                 Spacer()
 
                 Text(
-                    "\(RupiahFormatter.string(from: item.actualIdr, hidden: isBalanceHidden)) / \(RupiahFormatter.string(from: item.expectedIdr, hidden: isBalanceHidden))"
+                    "\(RupiahFormatter.string(from: item.actualIdr)) / \(RupiahFormatter.string(from: item.expectedIdr))"
                 )
                 .font(.system(size: 12, weight: .semibold))
                 .monospacedDigit()
@@ -454,7 +453,7 @@ struct BudgetAnalyticsView: View {
                                 Spacer()
 
                                 VStack(alignment: .trailing, spacing: 2) {
-                                    Text(RupiahFormatter.string(from: cat.actualIdr, hidden: isBalanceHidden))
+                                    Text(RupiahFormatter.string(from: cat.actualIdr))
                                         .font(.system(size: 14, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(
@@ -463,7 +462,7 @@ struct BudgetAnalyticsView: View {
                                                 : KosFlowColors.textPrimary
                                         )
                                     if cat.expectedIdr > 0 {
-                                        Text("Target \(RupiahFormatter.string(from: cat.expectedIdr, hidden: isBalanceHidden))")
+                                        Text("Target \(RupiahFormatter.string(from: cat.expectedIdr))")
                                             .font(.system(size: 11))
                                             .monospacedDigit()
                                             .foregroundStyle(KosFlowColors.textTertiary)
@@ -515,7 +514,7 @@ struct BudgetAnalyticsView: View {
                                 Spacer()
 
                                 VStack(alignment: .trailing, spacing: 2) {
-                                    Text(RupiahFormatter.string(from: uncategorized.totalIdr, hidden: isBalanceHidden))
+                                    Text(RupiahFormatter.string(from: uncategorized.totalIdr))
                                         .font(.system(size: 14, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(KosFlowColors.textPrimary)
@@ -560,7 +559,7 @@ struct BudgetAnalyticsView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(KosFlowColors.textPrimary)
                 Spacer()
-                Text(RupiahFormatter.string(from: analytics.totalSpendingIdr, hidden: isBalanceHidden))
+                Text(RupiahFormatter.string(from: analytics.totalSpendingIdr))
                     .font(.system(size: 14, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(KosFlowColors.textSecondary)
@@ -618,7 +617,7 @@ struct BudgetAnalyticsView: View {
                                     Spacer()
 
                                     VStack(alignment: .trailing, spacing: 2) {
-                                        Text(RupiahFormatter.string(from: item.totalIdr, hidden: isBalanceHidden))
+                                        Text(RupiahFormatter.string(from: item.totalIdr))
                                             .font(.system(size: 14, weight: .semibold))
                                             .monospacedDigit()
                                             .foregroundStyle(KosFlowColors.textPrimary)

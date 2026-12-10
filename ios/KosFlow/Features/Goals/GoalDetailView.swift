@@ -300,8 +300,7 @@ struct GoalDetailView: View {
                             Text(
                                 RupiahFormatter.signedString(
                                     from: contrib.amountIdr,
-                                    isPositive: true,
-                                    hidden: isBalanceHidden
+                                    isPositive: true
                                 )
                             )
                             .font(.system(size: 14, weight: .semibold))

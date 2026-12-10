@@ -339,7 +339,7 @@ struct DashboardView: View {
                 }
             }
 
-            Text(RupiahFormatter.string(from: amountIdr, hidden: isBalanceHidden))
+            Text(RupiahFormatter.string(from: amountIdr))
                 .font(.system(size: 18, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(amountColor)
@@ -421,7 +421,7 @@ struct DashboardView: View {
                         Spacer()
 
                         Text(
-                            "\(RupiahFormatter.string(from: monthlyActualExpense, hidden: isBalanceHidden)) / \(RupiahFormatter.string(from: monthlyBudgetTarget, hidden: isBalanceHidden))"
+                            "\(RupiahFormatter.string(from: monthlyActualExpense)) / \(RupiahFormatter.string(from: monthlyBudgetTarget))"
                         )
                         .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
@@ -556,7 +556,7 @@ struct DashboardView: View {
 
                             Spacer(minLength: 8)
 
-                            Text(RupiahFormatter.string(from: bill.amountIdr, hidden: isBalanceHidden))
+                            Text(RupiahFormatter.string(from: bill.amountIdr))
                                 .font(.system(size: 14, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(KosFlowColors.textPrimary)
@@ -640,7 +640,6 @@ struct DashboardView: View {
                                     } label: {
                                         KosFlowTransactionRow(
                                             transaction: tx,
-                                            isBalanceHidden: isBalanceHidden,
                                             walletName: viewModel.walletName(for: tx.walletId)
                                         )
                                     }
@@ -652,7 +651,6 @@ struct DashboardView: View {
                                     } label: {
                                         KosFlowTransactionRow(
                                             transaction: tx,
-                                            isBalanceHidden: isBalanceHidden,
                                             walletName: viewModel.walletName(for: tx.walletId)
                                         )
                                         .contentShape(Rectangle())
@@ -756,7 +754,6 @@ struct PendingNotificationsSheet: View {
     @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: DashboardViewModel
 
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
     @State private var itemToReject: DashboardViewModel.PendingNotificationItem?
     @State private var isWorking = false
 
@@ -786,8 +783,7 @@ struct PendingNotificationsSheet: View {
                         title: "\(item.fromDisplayName) ke \(item.toDisplayName)",
                         subtitle: item.settlement.note ?? "Pengajuan pelunasan",
                         amountText: RupiahFormatter.string(
-                            from: item.settlement.amountIdr,
-                            hidden: isBalanceHidden
+                            from: item.settlement.amountIdr
                         ),
                         dateText: KosFlowDateHelper.shortDate(from: item.settlement.createdAt),
                         footerLeftText: entry.groupName

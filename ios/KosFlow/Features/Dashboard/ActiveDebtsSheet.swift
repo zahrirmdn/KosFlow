@@ -6,7 +6,6 @@ struct ActiveDebtsSheet: View {
     let currentUserId: String?
     let onPaid: () -> Void
 
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
     @State private var items: [ActiveDebtEntry] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -64,7 +63,7 @@ struct ActiveDebtsSheet: View {
                                     .foregroundStyle(KosFlowColors.textSecondary)
                                     .lineLimit(1)
 
-                                Text(RupiahFormatter.string(from: entry.debt.amountIdr, hidden: isBalanceHidden))
+                                Text(RupiahFormatter.string(from: entry.debt.amountIdr))
                                     .font(.system(size: 15, weight: .bold))
                                     .monospacedDigit()
                                     .foregroundStyle(KosFlowColors.semanticDanger)

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct BillsTrackerView: View {
     @State private var viewModel = BillsTrackerViewModel()
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
 
     @State private var selectedFilter: BillFilter = .all
     @State private var showCreateSheet = false
@@ -128,7 +127,7 @@ struct BillsTrackerView: View {
             iconBackground: iconTint.opacity(0.14),
             title: bill.title,
             subtitle: subtitle,
-            amountText: RupiahFormatter.string(from: bill.amountIdr, hidden: isBalanceHidden),
+            amountText: RupiahFormatter.string(from: bill.amountIdr),
             dateText: "Jatuh tempo tgl \(bill.dueDay)",
             footerLeftText: bill.billType.displayName
         ) {

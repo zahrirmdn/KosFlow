@@ -37,7 +37,6 @@ struct TransactionDetailSheet: View {
     var walletName: String?
     var onDeleted: (() -> Void)? = nil
 
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
     @State private var detail: TransactionDetailResponse?
     @State private var isLoadingDetail = true
     @State private var isDeleting = false
@@ -122,11 +121,7 @@ struct TransactionDetailSheet: View {
                     }
                 }
 
-                Text(
-                    isBalanceHidden
-                        ? "Rp••••••"
-                        : "\(amountPrefix)\(RupiahFormatter.string(from: activeTransaction.totalAmountIdr))"
-                )
+                Text("\(amountPrefix)\(RupiahFormatter.string(from: activeTransaction.totalAmountIdr))")
                 .font(.system(size: 32, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(amountColor)

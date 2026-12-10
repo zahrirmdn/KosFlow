@@ -9,7 +9,6 @@ struct GroupDetailView: View {
     let onGroupLeft: () -> Void
 
     @State private var viewModel: GroupDetailViewModel
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
     @AppStorage("kosflow_payment_account_info") private var paymentAccountInfo: String = ""
 
     @State private var showSplitSheet = false
@@ -294,7 +293,7 @@ struct GroupDetailView: View {
                             Spacer(minLength: 8)
 
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text(RupiahFormatter.string(from: debt.amountIdr, hidden: isBalanceHidden))
+                                Text(RupiahFormatter.string(from: debt.amountIdr))
                                     .font(.system(size: 15, weight: .bold))
                                     .monospacedDigit()
                                     .foregroundStyle(KosFlowColors.semanticWarning)
@@ -357,11 +356,11 @@ struct GroupDetailView: View {
                                 iconBackground: KosFlowColors.accentPrimary.opacity(0.12),
                                 title: tx.note?.isEmpty == false ? tx.note! : "Patungan Grup",
                                 subtitle: "Total tagihan grup • Ketuk untuk rincian",
-                                amountText: RupiahFormatter.string(from: tx.totalAmountIdr, hidden: isBalanceHidden),
+                                amountText: RupiahFormatter.string(from: tx.totalAmountIdr),
                                 dateText: KosFlowDateHelper.shortDate(from: tx.occurredAt),
                                 footerLeftText: "\(group.name) • Bagi Patungan"
                             ) {
-                                Text("Porsi: \(RupiahFormatter.string(from: tx.personalShareIdr, hidden: isBalanceHidden))")
+                                Text("Porsi: \(RupiahFormatter.string(from: tx.personalShareIdr))")
                                     .font(.system(size: 11, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(KosFlowColors.accentPrimary)
@@ -403,7 +402,7 @@ struct GroupDetailView: View {
             iconBackground: iconTint.opacity(0.14),
             title: "\(item.fromDisplayName) ke \(item.toDisplayName)",
             subtitle: subtitle,
-            amountText: RupiahFormatter.string(from: item.settlement.amountIdr, hidden: isBalanceHidden),
+            amountText: RupiahFormatter.string(from: item.settlement.amountIdr),
             dateText: KosFlowDateHelper.shortDate(from: item.settlement.createdAt),
             footerLeftText: "\(group.name) • Pelunasan"
         ) {
@@ -557,7 +556,7 @@ struct GroupDetailView: View {
 
                             Spacer()
 
-                            Text(RupiahFormatter.string(from: member.netBalanceIdr, hidden: isBalanceHidden))
+                            Text(RupiahFormatter.string(from: member.netBalanceIdr))
                                 .font(.system(size: 14, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(balanceColor(member.netBalanceIdr))

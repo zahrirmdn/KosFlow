@@ -187,8 +187,7 @@ struct ProfileView: View {
                     iconTint: KosFlowColors.accentPrimary,
                     title: "Batas Beban Bulanan",
                     trailingText: RupiahFormatter.string(
-                        from: Int64(monthlyBudgetLimitIdr),
-                        hidden: isBalanceHidden
+                        from: Int64(monthlyBudgetLimitIdr)
                     ),
                     monospacedTrailingText: true
                 ) {

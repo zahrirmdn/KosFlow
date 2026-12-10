@@ -853,7 +853,6 @@ struct GroupedTransactionSectionHeader: View {
 
 struct KosFlowTransactionRow: View {
     let transaction: TransactionDTO
-    let isBalanceHidden: Bool
     var walletName: String? = nil
 
     private var iconName: String {
@@ -888,17 +887,15 @@ struct KosFlowTransactionRow: View {
         case .income:
             return RupiahFormatter.signedString(
                 from: transaction.totalAmountIdr,
-                isPositive: true,
-                hidden: isBalanceHidden
+                isPositive: true
             )
         case .expense, .groupSplit:
             return RupiahFormatter.signedString(
                 from: transaction.totalAmountIdr,
-                isPositive: false,
-                hidden: isBalanceHidden
+                isPositive: false
             )
         case .transfer:
-            return RupiahFormatter.string(from: transaction.totalAmountIdr, hidden: isBalanceHidden)
+            return RupiahFormatter.string(from: transaction.totalAmountIdr)
         }
     }
 
@@ -944,7 +941,7 @@ struct KosFlowTransactionRow: View {
                     if let walletName, !walletName.isEmpty {
                         Text("• \(walletName)")
                     } else if transaction.type == .groupSplit {
-                        Text("• Porsi \(RupiahFormatter.string(from: transaction.personalShareIdr, hidden: isBalanceHidden))")
+                        Text("• Porsi \(RupiahFormatter.string(from: transaction.personalShareIdr))")
                             .monospacedDigit()
                     }
                 }
@@ -974,7 +971,6 @@ struct KosFlowTransactionRow: View {
 
 struct KosFlowTransactionCardRow: View {
     let transaction: TransactionDTO
-    let isBalanceHidden: Bool
     var walletName: String? = nil
     let isFirst: Bool
     let isLast: Bool
@@ -998,7 +994,6 @@ struct KosFlowTransactionCardRow: View {
             VStack(spacing: 0) {
                 KosFlowTransactionRow(
                     transaction: transaction,
-                    isBalanceHidden: isBalanceHidden,
                     walletName: walletName
                 )
                 .padding(.horizontal, 16)

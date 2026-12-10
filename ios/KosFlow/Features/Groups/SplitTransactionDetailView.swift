@@ -7,7 +7,6 @@ struct SplitTransactionDetailView: View {
     let currentUserId: String?
     var onSettlementSubmitted: (() -> Void)? = nil
 
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
     @State private var detail: TransactionDetailResponse?
     @State private var isLoading = true
     @State private var isDeleting = false
@@ -84,7 +83,7 @@ struct SplitTransactionDetailView: View {
 
                     if remainingMyOwedIdr > 0, myPendingSplit != nil {
                         KosFlowPrimaryCapsuleButton(
-                            title: "Bayar Bagian Saya (\(RupiahFormatter.string(from: remainingMyOwedIdr, hidden: isBalanceHidden)))",
+                            title: "Bayar Bagian Saya (\(RupiahFormatter.string(from: remainingMyOwedIdr)))",
                             style: .accent
                         ) {
                             Task { await prepareAndOpenPaySheet(detail: detail) }
@@ -190,7 +189,7 @@ struct SplitTransactionDetailView: View {
                     .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.12)))
             }
 
-            Text(RupiahFormatter.string(from: detail.transaction.totalAmountIdr, hidden: isBalanceHidden))
+            Text(RupiahFormatter.string(from: detail.transaction.totalAmountIdr))
                 .font(.system(size: 32, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(KosFlowColors.textPrimary)
@@ -216,7 +215,7 @@ struct SplitTransactionDetailView: View {
                     Text("Porsi Pentalang")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(KosFlowColors.textSecondary)
-                    Text(RupiahFormatter.string(from: detail.transaction.personalShareIdr, hidden: isBalanceHidden))
+                    Text(RupiahFormatter.string(from: detail.transaction.personalShareIdr))
                         .font(.system(size: 14, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(KosFlowColors.accentPrimary)
@@ -305,7 +304,7 @@ struct SplitTransactionDetailView: View {
                                 .foregroundStyle(KosFlowColors.textPrimary)
 
                             HStack(spacing: 6) {
-                                Text("\(item.quantity)x \(RupiahFormatter.string(from: item.unitPriceIdr, hidden: isBalanceHidden))")
+                                Text("\(item.quantity)x \(RupiahFormatter.string(from: item.unitPriceIdr))")
                                     .font(.system(size: 12, weight: .regular))
                                     .monospacedDigit()
                                     .foregroundStyle(KosFlowColors.textSecondary)
@@ -330,7 +329,7 @@ struct SplitTransactionDetailView: View {
 
                         Spacer(minLength: 8)
 
-                        Text(RupiahFormatter.string(from: item.subtotalIdr, hidden: isBalanceHidden))
+                        Text(RupiahFormatter.string(from: item.subtotalIdr))
                             .font(.system(size: 14, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(KosFlowColors.textPrimary)
@@ -382,7 +381,7 @@ struct SplitTransactionDetailView: View {
 
                         Spacer(minLength: 8)
 
-                        Text(RupiahFormatter.string(from: split.owedAmountIdr, hidden: isBalanceHidden))
+                        Text(RupiahFormatter.string(from: split.owedAmountIdr))
                             .font(.system(size: 14, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(KosFlowColors.textPrimary)

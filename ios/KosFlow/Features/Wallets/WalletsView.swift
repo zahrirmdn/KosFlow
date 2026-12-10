@@ -122,7 +122,6 @@ struct WalletsView: View {
                                 let isLast = index == dateGroup.items.count - 1
                                 KosFlowTransactionCardRow(
                                     transaction: tx,
-                                    isBalanceHidden: isBalanceHidden,
                                     isFirst: isFirst,
                                     isLast: isLast
                                 ) {

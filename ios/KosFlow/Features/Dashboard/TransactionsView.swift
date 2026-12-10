@@ -7,7 +7,6 @@ struct TransactionsView: View {
     @State private var selectedPersonalTx: TransactionDTO?
     @State private var selectedGroupSplitTx: TransactionDTO?
     @State private var transactionToDelete: TransactionDTO?
-    @AppStorage("isBalanceHidden") private var isBalanceHidden = false
 
     private var groupedTransactions: [TransactionDateGroup] {
         TransactionDateGroup.group(viewModel.transactions)
@@ -73,7 +72,6 @@ struct TransactionsView: View {
                             let isLast = index == dateGroup.items.count - 1
                             KosFlowTransactionCardRow(
                                 transaction: tx,
-                                isBalanceHidden: isBalanceHidden,
                                 walletName: walletName(for: tx.walletId),
                                 isFirst: isFirst,
                                 isLast: isLast

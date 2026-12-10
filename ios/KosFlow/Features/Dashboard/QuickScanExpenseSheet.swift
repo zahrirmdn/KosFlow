@@ -21,6 +21,7 @@ struct QuickScanExpenseSheet: View {
     @State private var isScanning = false
     @State private var hasScannedPhoto = false
     @State private var scanSummarySubtitle: String = ""
+    @State private var selectedDetent: PresentationDetent = .height(430)
 
     @State private var amountText: String = ""
     @State private var selectedWalletId: String = ""
@@ -96,7 +97,9 @@ struct QuickScanExpenseSheet: View {
             } else if !hasScannedPhoto {
                 sourcePickerCard
             } else {
-                receiptThumbnailStripCard
+                if selectedImage != nil {
+                    receiptThumbnailStripCard
+                }
 
                 KosFlowHeroAmountCard(
                     label: "Nominal Pengeluaran",
@@ -107,6 +110,21 @@ struct QuickScanExpenseSheet: View {
 
                 if !scannedItems.isEmpty {
                     collapsibleItemsCard
+                }
+            }
+        }
+        .presentationDetents([.height(430), .large], selection: $selectedDetent)
+        .onChange(of: hasScannedPhoto) { _, scanned in
+            if scanned {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    selectedDetent = .large
+                }
+            }
+        }
+        .onChange(of: isScanning) { _, scanning in
+            if scanning {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    selectedDetent = .large
                 }
             }
         }
@@ -145,76 +163,115 @@ struct QuickScanExpenseSheet: View {
     // MARK: - Stage 1: Source Picker
 
     private var sourcePickerCard: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                Circle()
-                    .fill(KosFlowColors.accentPrimary.opacity(0.12))
-                    .frame(width: 64, height: 64)
-                Image(systemName: "doc.viewfinder")
-                    .font(.system(size: 28, weight: .semibold))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(KosFlowColors.accentPrimary.opacity(0.12))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: "doc.viewfinder")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.accentPrimary)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Scan Struk & Bukti Bayar")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+
+                    Text("Ambil foto struk atau pilih screenshot pembayaran untuk mengisi detail otomatis.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, 4)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                openCameraTapped()
+            } label: {
+                sourceActionRow(
+                    title: "Ambil Foto dengan Kamera",
+                    subtitle: "Gunakan kamera bawaan iPhone",
+                    systemImage: "camera.fill",
+                    iconBackground: LinearGradient(
+                        colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    iconColor: .white
+                )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showGalleryPicker = true
+            } label: {
+                sourceActionRow(
+                    title: "Pilih Foto / Screenshot",
+                    subtitle: "Struk galeri, QRIS, atau bukti m-banking",
+                    systemImage: "photo.on.rectangle",
+                    iconBackground: LinearGradient(
+                        colors: [KosFlowColors.accentPrimary, KosFlowColors.accentPrimary],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    iconColor: .white
+                )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                jumpToManualEntry()
+            } label: {
+                Text("Atau isi detail secara manual")
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(KosFlowColors.accentPrimary)
-            }
-
-            VStack(spacing: 6) {
-                Text("Scan Struk & Bukti Bayar")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(KosFlowColors.textPrimary)
-                    .multilineTextAlignment(.center)
-
-                Text("Ekstrak nominal, merchant, dan saran kategori otomatis lewat Apple Vision OCR di perangkat.")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    openCameraTapped()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "camera.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Buka Kamera")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                    )
-                }
-                .buttonStyle(.plain)
-
-                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Pilih Galeri")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(KosFlowColors.accentPrimary)
-                    )
-                }
+                    .frame(minHeight: 36)
             }
-            .padding(.top, 4)
+            .buttonStyle(.plain)
+            .padding(.top, 2)
         }
-        .frame(maxWidth: .infinity)
-        .kosFlowCard(radius: 24, padding: 22)
+    }
+
+    private func sourceActionRow(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        iconBackground: LinearGradient,
+        iconColor: Color
+    ) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(iconBackground)
+                    .frame(width: 44, height: 44)
+                Image(systemName: systemImage)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(iconColor)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+                Text(subtitle)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textTertiary)
+        }
+        .kosFlowCard(radius: 20, padding: 14)
     }
 
     // MARK: - Stage 2: Scanning Loading
@@ -343,7 +400,7 @@ struct QuickScanExpenseSheet: View {
                     Spacer()
 
                     if isSuggestedCategory {
-                        Text("Saran OCR")
+                        Text("Saran Otomatis")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(KosFlowColors.accentPrimary)
                             .padding(.horizontal, 8)
@@ -483,6 +540,18 @@ struct QuickScanExpenseSheet: View {
     }
 
     // MARK: - OCR Processing & Save
+
+    private func jumpToManualEntry() {
+        errorMessage = nil
+        selectedImage = nil
+        scannedItems = []
+        scanSummarySubtitle = "Lengkapi detail pengeluaran secara manual"
+        if selectedCategoryName == nil {
+            applySuggestedCategory(.other)
+        }
+        hasScannedPhoto = true
+        isScanning = false
+    }
 
     private func openCameraTapped() {
         errorMessage = nil

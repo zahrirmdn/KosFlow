@@ -2,6 +2,7 @@
 import PhotosUI
 import SwiftUI
 import UIKit
+import VisionKit
 
 struct QRCodeScannerView: View {
     @Environment(\.dismiss) private var dismiss
@@ -380,7 +381,7 @@ private struct ViewfinderCutoutMask: Shape {
     }
 }
 
-// MARK: - AVFoundation Camera Representable
+// MARK: - VisionKit DataScanner / AVFoundation Camera Representable
 
 private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
     @Binding var isTorchOn: Bool
@@ -391,23 +392,52 @@ private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
         Coordinator(onPayloadScanned: onPayloadScanned)
     }
 
-    func makeUIViewController(context: Context) -> ScannerContainerViewController {
+    func makeUIViewController(context: Context) -> UIViewController {
+        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+            let container = VisionKitQRContainerViewController()
+            container.onQRPayload = { [weak coordinator = context.coordinator] payload in
+                coordinator?.didDetectQRPayload(payload)
+            }
+            return container
+        }
+
         let controller = ScannerContainerViewController()
         controller.delegate = context.coordinator
         context.coordinator.controller = controller
         return controller
     }
 
-    func updateUIViewController(_ uiViewController: ScannerContainerViewController, context: Context) {
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
         context.coordinator.onPayloadScanned = onPayloadScanned
-        if context.coordinator.lastTorchOn != isTorchOn {
-            context.coordinator.lastTorchOn = isTorchOn
-            uiViewController.setTorch(enabled: isTorchOn)
-        }
-        DispatchQueue.main.async {
-            if hasTorch != uiViewController.deviceHasTorch {
-                hasTorch = uiViewController.deviceHasTorch
+
+        if let visionController = uiViewController as? VisionKitQRContainerViewController {
+            if context.coordinator.lastTorchOn != isTorchOn {
+                context.coordinator.lastTorchOn = isTorchOn
+                visionController.setTorch(enabled: isTorchOn)
             }
+            DispatchQueue.main.async {
+                if hasTorch != visionController.deviceHasTorch {
+                    hasTorch = visionController.deviceHasTorch
+                }
+            }
+        } else if let avController = uiViewController as? ScannerContainerViewController {
+            if context.coordinator.lastTorchOn != isTorchOn {
+                context.coordinator.lastTorchOn = isTorchOn
+                avController.setTorch(enabled: isTorchOn)
+            }
+            DispatchQueue.main.async {
+                if hasTorch != avController.deviceHasTorch {
+                    hasTorch = avController.deviceHasTorch
+                }
+            }
+        }
+    }
+
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: Coordinator) {
+        if let visionController = uiViewController as? VisionKitQRContainerViewController {
+            visionController.stopAndCleanup()
+        } else if let avController = uiViewController as? ScannerContainerViewController {
+            avController.setTorch(enabled: false)
         }
     }
 
@@ -422,6 +452,85 @@ private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
 
         func didDetectQRPayload(_ payload: String) {
             onPayloadScanned(payload)
+        }
+    }
+}
+
+private final class VisionKitQRContainerViewController: UIViewController, DataScannerViewControllerDelegate {
+    var onQRPayload: (@MainActor @Sendable (String) -> Void)?
+    private var scannerVC: DataScannerViewController?
+    private let videoDevice = AVCaptureDevice.default(for: .video)
+
+    var deviceHasTorch: Bool {
+        videoDevice?.hasTorch ?? false
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            qualityLevel: .balanced,
+            recognizesMultipleItems: false,
+            isHighFrameRateTrackingEnabled: false,
+            isPinchToZoomEnabled: true,
+            isGuidanceEnabled: false,
+            isHighlightingEnabled: false
+        )
+        scanner.delegate = self
+        addChild(scanner)
+        scanner.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scanner.view)
+        NSLayoutConstraint.activate([
+            scanner.view.topAnchor.constraint(equalTo: view.topAnchor),
+            scanner.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scanner.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scanner.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        scanner.didMove(toParent: self)
+        self.scannerVC = scanner
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        try? scannerVC?.startScanning()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopAndCleanup()
+    }
+
+    func stopAndCleanup() {
+        setTorch(enabled: false)
+        scannerVC?.stopScanning()
+    }
+
+    func setTorch(enabled: Bool) {
+        guard let device = videoDevice, device.hasTorch else { return }
+        do {
+            try device.lockForConfiguration()
+            device.torchMode = enabled ? .on : .off
+            device.unlockForConfiguration()
+        } catch {
+            // Ignore torch failure gracefully
+        }
+    }
+
+    nonisolated func dataScanner(
+        _ dataScanner: DataScannerViewController,
+        didAdd addedItems: [RecognizedItem],
+        allItems: [RecognizedItem]
+    ) {
+        for item in addedItems {
+            if case .barcode(let barcode) = item,
+               let payload = barcode.payloadStringValue {
+                Task { @MainActor [weak self] in
+                    self?.onQRPayload?(payload)
+                }
+                return
+            }
         }
     }
 }

@@ -161,7 +161,7 @@ struct DashboardView: View {
             }) {
                 PendingNotificationsSheet(viewModel: viewModel)
             }
-            .fullScreenCover(isPresented: $showQuickScanExpenseSheet, onDismiss: {
+            .sheet(isPresented: $showQuickScanExpenseSheet, onDismiss: {
                 Task { await viewModel.load() }
             }) {
                 QuickScanExpenseSheet(

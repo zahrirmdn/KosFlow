@@ -86,15 +86,17 @@ struct QRCodeScannerView: View {
     @ViewBuilder
     private var backgroundStage: some View {
         if cameraState == .ready {
-            CameraQRScannerRepresentable(
-                isTorchOn: $isTorchOn,
-                hasTorch: $hasTorch,
-                onPayloadScanned: { payload in
-                    handleScannedPayload(payload)
-                }
-            )
-            .ignoresSafeArea()
-            .overlay(
+            ZStack {
+                CameraQRScannerRepresentable(
+                    isTorchOn: $isTorchOn,
+                    hasTorch: $hasTorch,
+                    onPayloadScanned: { payload in
+                        handleScannedPayload(payload)
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+
                 Color.black.opacity(0.45)
                     .ignoresSafeArea()
                     .mask(
@@ -102,7 +104,7 @@ struct QRCodeScannerView: View {
                             .fill(style: FillStyle(eoFill: true))
                     )
                     .allowsHitTesting(false)
-            )
+            }
         } else {
             Color(hex: 0x111318)
                 .ignoresSafeArea()
@@ -398,7 +400,10 @@ private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: ScannerContainerViewController, context: Context) {
         context.coordinator.onPayloadScanned = onPayloadScanned
-        uiViewController.setTorch(enabled: isTorchOn)
+        if context.coordinator.lastTorchOn != isTorchOn {
+            context.coordinator.lastTorchOn = isTorchOn
+            uiViewController.setTorch(enabled: isTorchOn)
+        }
         DispatchQueue.main.async {
             if hasTorch != uiViewController.deviceHasTorch {
                 hasTorch = uiViewController.deviceHasTorch
@@ -407,6 +412,7 @@ private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, ScannerContainerViewControllerDelegate {
+        var lastTorchOn: Bool = false
         var onPayloadScanned: (String) -> Void
         weak var controller: ScannerContainerViewController?
 

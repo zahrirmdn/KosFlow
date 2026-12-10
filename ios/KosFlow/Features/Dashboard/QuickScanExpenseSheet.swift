@@ -1,44 +1,25 @@
-@preconcurrency import AVFoundation
-import CoreImage
 import PhotosUI
 import SwiftUI
 import UIKit
 
 struct QuickScanExpenseSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
 
     let wallets: [WalletDTO]
     let initialCategories: [CategoryBudgetBreakdownDTO]
     var onSaved: (() -> Void)? = nil
 
-    enum ScanStage {
-        case camera
-        case review
-    }
-
-    enum CameraState: Equatable {
-        case checking
-        case ready
-        case unavailable
-        case denied
-    }
-
-    @State private var stage: ScanStage = .camera
-    @State private var cameraState: CameraState = .checking
-    @State private var isFlashOn = false
-    @State private var hasFlashHardware = false
-    @State private var captureTrigger = 0
-    @State private var isCapturingPhoto = false
-    @State private var isShutterPressed = false
-
     @State private var loadedCategories: [CategoryBudgetBreakdownDTO] = []
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedImage: UIImage?
+    @State private var showCameraPicker = false
+    @State private var showGalleryPicker = false
     @State private var showFullImagePreview = false
 
     @State private var isScanning = false
+    @State private var hasScannedPhoto = false
     @State private var scanSummarySubtitle: String = ""
 
     @State private var amountText: String = ""
@@ -100,23 +81,41 @@ struct QuickScanExpenseSheet: View {
     }
 
     var body: some View {
-        Group {
-            if stage == .camera {
-                cameraStageView
-                    .preferredColorScheme(.dark)
+        KosFlowSheetScaffold(
+            title: "Scan Pengeluaran",
+            onClose: { dismiss() },
+            errorMessage: errorMessage,
+            primaryTitle: hasScannedPhoto && !isScanning ? "Simpan Pengeluaran" : nil,
+            primaryStyle: .dark,
+            isPrimaryLoading: isSaving,
+            isPrimaryDisabled: !isFormValid,
+            onPrimaryTap: { Task { await saveExpense() } }
+        ) {
+            if isScanning {
+                scanningCard
+            } else if !hasScannedPhoto {
+                sourcePickerCard
             } else {
-                reviewStageView
+                receiptThumbnailStripCard
+
+                KosFlowHeroAmountCard(
+                    label: "Nominal Pengeluaran",
+                    amountText: $amountText
+                )
+
+                walletCategoryNoteCard
+
+                if !scannedItems.isEmpty {
+                    collapsibleItemsCard
+                }
             }
         }
         .onAppear {
-            if selectedWalletId.isEmpty {
-                selectedWalletId = activeWallets.first(where: { $0.isDefault })?.id
-                    ?? activeWallets.first?.id
-                    ?? ""
-            }
+            selectedWalletId = activeWallets.first(where: { $0.isDefault })?.id
+                ?? activeWallets.first?.id
+                ?? ""
         }
         .task {
-            await resolveCameraAvailability()
             if initialCategories.isEmpty {
                 if let summary = try? await APIClient.shared.fetchBudgets() {
                     loadedCategories = summary.categories
@@ -127,6 +126,15 @@ struct QuickScanExpenseSheet: View {
             guard let newItem else { return }
             Task { await handlePickedPhotoItem(newItem) }
         }
+        .photosPicker(isPresented: $showGalleryPicker, selection: $selectedPhotoItem, matching: .images)
+        .fullScreenCover(isPresented: $showCameraPicker) {
+            ReceiptCameraPicker { capturedImage in
+                if let capturedImage {
+                    Task { await processCapturedImage(capturedImage) }
+                }
+            }
+            .ignoresSafeArea()
+        }
         .fullScreenCover(isPresented: $showFullImagePreview) {
             if let selectedImage {
                 ReceiptZoomPreviewModal(image: selectedImage)
@@ -134,449 +142,106 @@ struct QuickScanExpenseSheet: View {
         }
     }
 
-    // MARK: - Stage 1: Live Camera Viewfinder
+    // MARK: - Stage 1: Source Picker
 
-    private var cameraStageView: some View {
-        GeometryReader { geometry in
-            let fullWidth = geometry.size.width
-            let fullHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
-            let frameWidth = min(fullWidth - 56, 300)
-            let frameHeight = min(geometry.size.height * 0.48, 410)
-            let receiptFrame = CGSize(width: frameWidth, height: frameHeight)
-            let cutoutCenterY = geometry.safeAreaInsets.top + (geometry.size.height * 0.46)
-
-            ZStack(alignment: .top) {
-                cameraBackgroundStage(
-                    fullWidth: fullWidth,
-                    frameSize: receiptFrame,
-                    centerY: cutoutCenterY
-                )
-
-                VStack(spacing: 0) {
-                    cameraTopBar
-                        .padding(.horizontal, 20)
-                        .padding(.top, 12)
-
-                    Spacer()
-
-                    if cameraState == .checking {
-                        ProgressView()
-                            .tint(.white)
-                            .scaleEffect(1.1)
-                    } else if cameraState != .ready {
-                        cameraFallbackOverlay
-                    }
-
-                    Spacer()
-
-                    cameraBottomControlBar
-                        .padding(.horizontal, 28)
-                        .padding(.bottom, 22)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onChange(of: fullHeight) { _, _ in }
-        }
-    }
-
-    @ViewBuilder
-    private func cameraBackgroundStage(fullWidth: CGFloat, frameSize: CGSize, centerY: CGFloat) -> some View {
-        if cameraState == .ready {
+    private var sourcePickerCard: some View {
+        VStack(spacing: 18) {
             ZStack {
-                ReceiptCameraPreviewView(
-                    isFlashOn: $isFlashOn,
-                    hasFlashHardware: $hasFlashHardware,
-                    captureTrigger: captureTrigger,
-                    isActive: stage == .camera,
-                    onCameraUnavailable: {
-                        cameraState = .unavailable
-                    },
-                    onPhotoCaptured: { result in
-                        isCapturingPhoto = false
-                        switch result {
-                        case .success(let image):
-                            Task { await processCapturedImage(image) }
-                        case .failure:
-                            errorMessage = "Gagal mengambil foto struk. Coba ulangi atau pilih dari Galeri."
-                            UINotificationFeedbackGenerator().notificationOccurred(.error)
-                        }
-                    }
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
+                Circle()
+                    .fill(KosFlowColors.accentPrimary.opacity(0.12))
+                    .frame(width: 64, height: 64)
+                Image(systemName: "doc.viewfinder")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.accentPrimary)
+            }
 
-                Color.black.opacity(0.46)
-                    .ignoresSafeArea()
-                    .mask(
-                        ReceiptCutoutMask(frameSize: frameSize, centerY: centerY, cornerRadius: 20)
-                            .fill(style: FillStyle(eoFill: true))
-                    )
-                    .allowsHitTesting(false)
-
-                ReceiptCornerBrackets(size: frameSize, cornerLength: 26, cornerRadius: 20)
-                    .position(x: fullWidth / 2, y: centerY)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-
-                Text("Arahkan ke struk belanja atau pilih dari Galeri")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.92))
+            VStack(spacing: 6) {
+                Text("Scan Struk & Bukti Bayar")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-                    .position(x: fullWidth / 2, y: centerY + (frameSize.height / 2) + 24)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+
+                Text("Ekstrak nominal, merchant, dan saran kategori otomatis lewat Apple Vision OCR di perangkat.")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        } else {
-            Color(hex: 0x111318)
-                .ignoresSafeArea()
-        }
-    }
 
-    private var cameraTopBar: some View {
-        HStack {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                isFlashOn = false
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 40, height: 40)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Tutup kamera")
-
-            Spacer()
-
-            Text("Scan Struk")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
-
-            Spacer()
-
-            if cameraState == .ready && hasFlashHardware {
+            HStack(spacing: 10) {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    isFlashOn.toggle()
+                    openCameraTapped()
                 } label: {
-                    Image(systemName: isFlashOn ? "bolt.fill" : "bolt.slash.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isFlashOn ? KosFlowColors.semanticWarning : Color.white)
-                        .frame(width: 40, height: 40)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Circle())
-                        .overlay(
-                            Circle().stroke(
-                                isFlashOn ? KosFlowColors.semanticWarning.opacity(0.55) : Color.white.opacity(0.16),
-                                lineWidth: 1
-                            )
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFlashOn ? "Matikan flash" : "Nyalakan flash")
-            } else {
-                Color.clear
-                    .frame(width: 40, height: 40)
-            }
-        }
-    }
-
-    private var cameraFallbackOverlay: some View {
-        VStack(spacing: 20) {
-            ZStack {
-                ReceiptCornerBrackets(size: CGSize(width: 240, height: 290), cornerLength: 24, cornerRadius: 20)
-
-                VStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.08))
-                            .frame(width: 58, height: 58)
-                        Image(systemName: cameraState == .denied ? "camera.badge.ellipsis" : "photo.on.rectangle.angled")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                    }
-
-                    Text(cameraState == .denied ? "Izin Kamera Ditolak" : "Kamera Tidak Tersedia")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.white)
-
-                    Text(
-                        cameraState == .denied
-                            ? "Aktifkan izin kamera di Pengaturan atau pilih foto struk dari Galeri."
-                            : "Perangkat ini tidak memiliki kamera aktif. Pilih foto struk langsung dari Galeri."
-                    )
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.white.opacity(0.72))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 206)
-                }
-            }
-
-            VStack(spacing: 10) {
-                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text("Pilih Foto dari Galeri")
-                            .font(.system(size: 15, weight: .semibold))
+                    HStack(spacing: 7) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Buka Kamera")
+                            .font(.system(size: 14, weight: .semibold))
                     }
                     .foregroundStyle(Color.white)
-                    .padding(.horizontal, 22)
-                    .frame(height: 48)
-                    .background(Capsule().fill(KosFlowColors.accentPrimary))
-                }
-
-                if cameraState == .denied {
-                    Button {
-                        if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                            openURL(settingsURL)
-                        }
-                    } label: {
-                        Text("Buka Pengaturan")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.accentPrimary)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(.horizontal, 24)
-    }
-
-    private var cameraBottomControlBar: some View {
-        HStack(alignment: .center) {
-            // Left: Gallery Picker
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                VStack(spacing: 6) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 48, height: 48)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-
-                    Text("Galeri")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.88))
-                }
-            }
-
-            Spacer()
-
-            // Center: 72pt Tactile Shutter Button
-            Button {
-                guard cameraState == .ready, !isCapturingPhoto else { return }
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                withAnimation(.spring(response: 0.18, dampingFraction: 0.7)) {
-                    isShutterPressed = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.75)) {
-                        isShutterPressed = false
-                    }
-                }
-                isCapturingPhoto = true
-                captureTrigger += 1
-            } label: {
-                ZStack {
-                    Circle()
-                        .stroke(Color.white.opacity(cameraState == .ready ? 1.0 : 0.35), lineWidth: 3.5)
-                        .frame(width: 72, height: 72)
-
-                    Circle()
-                        .fill(Color.white.opacity(cameraState == .ready ? 1.0 : 0.35))
-                        .frame(width: 58, height: 58)
-                        .scaleEffect(isShutterPressed ? 0.88 : 1.0)
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(cameraState != .ready || isCapturingPhoto)
-            .accessibilityLabel("Potret struk")
-
-            Spacer()
-
-            // Right: Manual Entry Shortcut
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                jumpToManualEntry()
-            } label: {
-                VStack(spacing: 6) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 48, height: 48)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-
-                    Text("Manual")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.88))
-                }
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: - Stage 2: Scan Loading + Confirmation Review
-
-    private var reviewStageView: some View {
-        VStack(spacing: 0) {
-            reviewHeaderBar
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if isScanning {
-                        scanningBannerCard
-                    } else {
-                        if selectedImage != nil {
-                            receiptThumbnailStripCard
-                        }
-
-                        KosFlowHeroAmountCard(
-                            label: "Nominal Pengeluaran",
-                            amountText: $amountText
-                        )
-
-                        walletCategoryNoteCard
-
-                        if !scannedItems.isEmpty {
-                            collapsibleItemsCard
-                        }
-                    }
-                }
-                .padding(.horizontal, KosFlowMetrics.screenPadding)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .scrollDismissesKeyboard(.interactively)
-        }
-        .background(KosFlowColors.bgCanvas.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) {
-            if !isScanning {
-                VStack(spacing: 10) {
-                    if let errorMessage {
-                        KosFlowErrorBanner(message: errorMessage)
-                    }
-
-                    KosFlowPrimaryCapsuleButton(
-                        title: "Simpan Pengeluaran",
-                        isLoading: isSaving,
-                        isDisabled: !isFormValid,
-                        style: .dark
-                    ) {
-                        Task { await saveExpense() }
-                    }
-                }
-                .padding(.horizontal, KosFlowMetrics.screenPadding)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-                .background(
-                    LinearGradient(
-                        colors: [
-                            KosFlowColors.bgCanvas.opacity(0.0),
-                            KosFlowColors.bgCanvas.opacity(0.95),
-                            KosFlowColors.bgCanvas,
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            }
-        }
-    }
-
-    private var reviewHeaderBar: some View {
-        HStack {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                retakePhoto()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "camera")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("Foto Ulang")
-                        .font(.system(size: 13.5, weight: .semibold))
-                }
-                .foregroundStyle(KosFlowColors.accentPrimary)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            Text("Scan Pengeluaran")
-                .font(.system(size: 16.5, weight: .semibold))
-                .foregroundStyle(KosFlowColors.textPrimary)
-                .lineLimit(1)
-
-            Spacer()
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                dismiss()
-            } label: {
-                Text("Tutup")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 36)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
                     .background(
-                        Capsule()
-                            .fill(KosFlowColors.bgCard)
-                            .overlay(Capsule().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [KosFlowColors.surfaceDarkStart, KosFlowColors.surfaceDarkEnd],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
                     )
+                }
+                .buttonStyle(.plain)
+
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Pilih Galeri")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(KosFlowColors.accentPrimary)
+                    )
+                }
             }
-            .buttonStyle(.plain)
+            .padding(.top, 4)
         }
-        .padding(.horizontal, KosFlowMetrics.screenPadding)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+        .kosFlowCard(radius: 24, padding: 22)
     }
 
-    private var scanningBannerCard: some View {
+    // MARK: - Stage 2: Scanning Loading
+
+    private var scanningCard: some View {
         VStack(spacing: 16) {
             if let selectedImage {
-                ZStack {
-                    Image(uiImage: selectedImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 112, height: 144)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color.black.opacity(0.32))
-                        )
-
-                    ProgressView()
-                        .controlSize(.regular)
-                        .tint(.white)
-                }
-            } else {
-                ProgressView()
-                    .controlSize(.regular)
-                    .tint(KosFlowColors.accentPrimary)
+                Image(uiImage: selectedImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 84, height: 104)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                    )
             }
 
+            ProgressView()
+                .controlSize(.regular)
+                .tint(KosFlowColors.accentPrimary)
+
             VStack(spacing: 4) {
-                Text("Membaca struk...")
+                Text("Membaca Struk...")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(KosFlowColors.textPrimary)
-                Text("Mengenali nominal, merchant, dan daftar belanja.")
+                Text("Mengenali nominal, merchant, dan rincian belanja secara lokal.")
                     .font(.system(size: 13))
                     .foregroundStyle(KosFlowColors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -585,6 +250,8 @@ struct QuickScanExpenseSheet: View {
         .frame(maxWidth: .infinity)
         .kosFlowCard(radius: 24, padding: 26)
     }
+
+    // MARK: - Stage 3: Scanned Confirmation Cards
 
     private var receiptThumbnailStripCard: some View {
         HStack(spacing: 12) {
@@ -626,8 +293,20 @@ struct QuickScanExpenseSheet: View {
 
             Spacer(minLength: 6)
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                Text("Galeri")
+            Menu {
+                Button {
+                    openCameraTapped()
+                } label: {
+                    Label("Ambil Ulang (Kamera)", systemImage: "camera")
+                }
+
+                Button {
+                    showGalleryPicker = true
+                } label: {
+                    Label("Pilih Foto dari Galeri", systemImage: "photo.on.rectangle")
+                }
+            } label: {
+                Text("Ganti")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(KosFlowColors.accentPrimary)
                     .padding(.horizontal, 12)
@@ -664,7 +343,7 @@ struct QuickScanExpenseSheet: View {
                     Spacer()
 
                     if isSuggestedCategory {
-                        Text("Saran Otomatis")
+                        Text("Saran OCR")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(KosFlowColors.accentPrimary)
                             .padding(.horizontal, 8)
@@ -803,64 +482,20 @@ struct QuickScanExpenseSheet: View {
         .kosFlowCard(radius: 20, padding: 16)
     }
 
-    // MARK: - Camera & Stage Transitions
-
-    private func resolveCameraAvailability() async {
-        guard AVCaptureDevice.default(for: .video) != nil else {
-            cameraState = .unavailable
-            return
-        }
-
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            cameraState = .ready
-        case .notDetermined:
-            let granted = await AVCaptureDevice.requestAccess(for: .video)
-            cameraState = granted ? .ready : .denied
-        case .denied, .restricted:
-            cameraState = .denied
-        @unknown default:
-            cameraState = .unavailable
-        }
-    }
-
-    private func jumpToManualEntry() {
-        isFlashOn = false
-        errorMessage = nil
-        selectedImage = nil
-        scannedItems = []
-        scanSummarySubtitle = "Lengkapi nominal dan kategori pengeluaran"
-        if selectedCategoryName == nil {
-            applySuggestedCategory(.other)
-        }
-        isScanning = false
-        withAnimation(.easeInOut(duration: 0.22)) {
-            stage = .review
-        }
-    }
-
-    private func retakePhoto() {
-        errorMessage = nil
-        isScanning = false
-        selectedImage = nil
-        scannedItems = []
-        amountText = ""
-        note = ""
-        withAnimation(.easeInOut(duration: 0.22)) {
-            stage = .camera
-        }
-    }
-
     // MARK: - OCR Processing & Save
 
-    private func handlePickedPhotoItem(_ item: PhotosPickerItem) async {
-        isFlashOn = false
+    private func openCameraTapped() {
         errorMessage = nil
-        withAnimation(.easeInOut(duration: 0.2)) {
-            stage = .review
-            isScanning = true
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            errorMessage = "Kamera tidak tersedia di perangkat/Simulator ini. Gunakan Pilih Galeri untuk memindai foto struk."
+            return
         }
+        showCameraPicker = true
+    }
 
+    private func handlePickedPhotoItem(_ item: PhotosPickerItem) async {
+        errorMessage = nil
+        isScanning = true
         guard let data = try? await item.loadTransferable(type: Data.self),
               let uiImage = UIImage(data: data)
         else {
@@ -874,14 +509,8 @@ struct QuickScanExpenseSheet: View {
     }
 
     private func processCapturedImage(_ image: UIImage) async {
-        isFlashOn = false
         errorMessage = nil
-        selectedImage = image
-        withAnimation(.easeInOut(duration: 0.2)) {
-            stage = .review
-            isScanning = true
-        }
-
+        isScanning = true
         guard let data = image.jpegData(compressionQuality: 0.92) else {
             isScanning = false
             errorMessage = "Foto kamera tidak dapat diproses."
@@ -894,6 +523,7 @@ struct QuickScanExpenseSheet: View {
         selectedImage = image
         do {
             let result = try await ReceiptItemScanner.scanPersonalExpense(imageData: data)
+            hasScannedPhoto = true
             scannedItems = result.items
             isItemsExpanded = !result.items.isEmpty && result.items.count <= 4
 
@@ -920,6 +550,7 @@ struct QuickScanExpenseSheet: View {
 
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
+            hasScannedPhoto = true
             scannedItems = []
             scanSummarySubtitle = "Isi detail transaksi secara manual"
             applySuggestedCategory(.other)
@@ -1020,464 +651,49 @@ struct QuickScanExpenseSheet: View {
     }
 }
 
-// MARK: - Viewfinder Overlay Shapes
+// MARK: - Camera & Preview Helpers
 
-private struct ReceiptCutoutMask: Shape {
-    let frameSize: CGSize
-    let centerY: CGFloat
-    let cornerRadius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.addRect(rect)
-        let cutoutRect = CGRect(
-            x: (rect.width - frameSize.width) / 2,
-            y: centerY - (frameSize.height / 2),
-            width: frameSize.width,
-            height: frameSize.height
-        )
-        path.addRoundedRect(in: cutoutRect, cornerSize: CGSize(width: cornerRadius, height: cornerRadius))
-        return path
-    }
-}
-
-private struct ReceiptCornerBrackets: View {
-    let size: CGSize
-    let cornerLength: CGFloat
-    let cornerRadius: CGFloat
-
-    var body: some View {
-        Canvas { context, canvasSize in
-            let w = canvasSize.width
-            let h = canvasSize.height
-            let r = cornerRadius
-            let len = cornerLength
-
-            var path = Path()
-
-            // Top-left
-            path.move(to: CGPoint(x: 0, y: r + len))
-            path.addLine(to: CGPoint(x: 0, y: r))
-            path.addQuadCurve(to: CGPoint(x: r, y: 0), control: CGPoint(x: 0, y: 0))
-            path.addLine(to: CGPoint(x: r + len, y: 0))
-
-            // Top-right
-            path.move(to: CGPoint(x: w - r - len, y: 0))
-            path.addLine(to: CGPoint(x: w - r, y: 0))
-            path.addQuadCurve(to: CGPoint(x: w, y: r), control: CGPoint(x: w, y: 0))
-            path.addLine(to: CGPoint(x: w, y: r + len))
-
-            // Bottom-right
-            path.move(to: CGPoint(x: w, y: h - r - len))
-            path.addLine(to: CGPoint(x: w, y: h - r))
-            path.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
-            path.addLine(to: CGPoint(x: w - r - len, y: h))
-
-            // Bottom-left
-            path.move(to: CGPoint(x: r + len, y: h))
-            path.addLine(to: CGPoint(x: r, y: h))
-            path.addQuadCurve(to: CGPoint(x: 0, y: h - r), control: CGPoint(x: 0, y: h))
-            path.addLine(to: CGPoint(x: 0, y: h - r - len))
-
-            context.stroke(
-                path,
-                with: .color(.white),
-                style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)
-            )
-        }
-        .frame(width: size.width, height: size.height)
-        .allowsHitTesting(false)
-    }
-}
-
-// MARK: - Live AVFoundation Camera Preview View
-
-private final class CameraPreviewUIView: UIView {
-    let imageView: UIImageView = {
-        let view = UIImageView()
-        view.contentMode = .scaleAspectFill
-        view.clipsToBounds = true
-        view.backgroundColor = .black
-        return view
-    }()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .black
-        clipsToBounds = true
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(imageView)
-        NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
-private struct ReceiptCameraPreviewView: UIViewRepresentable {
-    @Binding var isFlashOn: Bool
-    @Binding var hasFlashHardware: Bool
-    let captureTrigger: Int
-    let isActive: Bool
-    let onCameraUnavailable: @MainActor @Sendable () -> Void
-    let onPhotoCaptured: @MainActor @Sendable (Result<UIImage, Error>) -> Void
+private struct ReceiptCameraPicker: UIViewControllerRepresentable {
+    @Environment(\.dismiss) private var dismiss
+    let onPicked: (UIImage?) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(
-            lastTrigger: captureTrigger,
-            onCameraUnavailable: onCameraUnavailable,
-            onPhotoCaptured: onPhotoCaptured
-        )
+        Coordinator(parent: self)
     }
 
-    func makeUIView(context: Context) -> CameraPreviewUIView {
-        let previewView = CameraPreviewUIView()
-        context.coordinator.attachPreviewView(previewView)
-        context.coordinator.startSetup { hasFlash in
-            hasFlashHardware = hasFlash
-        }
-        return previewView
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
     }
 
-    func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {
-        context.coordinator.attachPreviewView(uiView)
-        context.coordinator.onCameraUnavailable = onCameraUnavailable
-        context.coordinator.onPhotoCaptured = onPhotoCaptured
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
 
-        if context.coordinator.lastIsActive != isActive {
-            context.coordinator.lastIsActive = isActive
-            context.coordinator.setActive(isActive)
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        private let parent: ReceiptCameraPicker
+
+        init(parent: ReceiptCameraPicker) {
+            self.parent = parent
         }
 
-        if context.coordinator.lastFlashOn != isFlashOn {
-            context.coordinator.lastFlashOn = isFlashOn
-            context.coordinator.setTorchEnabled(isFlashOn)
-        }
-
-        if context.coordinator.lastTrigger != captureTrigger {
-            context.coordinator.lastTrigger = captureTrigger
-            context.coordinator.capturePhoto(flashEnabled: isFlashOn)
-        }
-    }
-
-    static func dismantleUIView(_ uiView: CameraPreviewUIView, coordinator: Coordinator) {
-        coordinator.stopAndCleanup()
-    }
-
-    @MainActor
-    final class Coordinator {
-        var lastTrigger: Int
-        var lastIsActive: Bool = true
-        var lastFlashOn: Bool = false
-        var onCameraUnavailable: @MainActor @Sendable () -> Void
-        var onPhotoCaptured: @MainActor @Sendable (Result<UIImage, Error>) -> Void
-
-        private weak var previewView: CameraPreviewUIView?
-        private let worker = CameraSessionWorker()
-
-        init(
-            lastTrigger: Int,
-            onCameraUnavailable: @escaping @MainActor @Sendable () -> Void,
-            onPhotoCaptured: @escaping @MainActor @Sendable (Result<UIImage, Error>) -> Void
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
-            self.lastTrigger = lastTrigger
-            self.onCameraUnavailable = onCameraUnavailable
-            self.onPhotoCaptured = onPhotoCaptured
+            let image = (info[.originalImage] ?? info[.editedImage]) as? UIImage
+            parent.onPicked(image)
+            parent.dismiss()
         }
 
-        func attachPreviewView(_ previewView: CameraPreviewUIView) {
-            self.previewView = previewView
-        }
-
-        func startSetup(onFlashReady: @escaping @MainActor @Sendable (Bool) -> Void) {
-            worker.configureAndStart(
-                onFrameReady: { [weak self] image in
-                    Task { @MainActor [weak self] in
-                        self?.previewView?.imageView.image = image
-                    }
-                },
-                onConfigured: { hasFlash in
-                    Task { @MainActor in
-                        onFlashReady(hasFlash)
-                    }
-                },
-                onUnavailable: { [weak self] in
-                    Task { @MainActor [weak self] in
-                        self?.onCameraUnavailable()
-                    }
-                }
-            )
-        }
-
-        func setActive(_ active: Bool) {
-            worker.setActive(active)
-        }
-
-        func setTorchEnabled(_ enabled: Bool) {
-            worker.setTorchEnabled(enabled)
-        }
-
-        func capturePhoto(flashEnabled: Bool) {
-            let fallbackImage = previewView?.imageView.image
-            worker.capturePhoto(flashEnabled: flashEnabled) { [weak self] result in
-                Task { @MainActor [weak self] in
-                    switch result {
-                    case .success:
-                        self?.onPhotoCaptured(result)
-                    case .failure:
-                        if let fallbackImage {
-                            self?.onPhotoCaptured(.success(fallbackImage))
-                        } else {
-                            self?.onPhotoCaptured(result)
-                        }
-                    }
-                }
-            }
-        }
-
-        func stopAndCleanup() {
-            worker.stopAndCleanup()
-        }
-    }
-
-    private final class CameraSessionWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-        let session = AVCaptureSession()
-        private let photoOutput = AVCapturePhotoOutput()
-        private let videoDataOutput = AVCaptureVideoDataOutput()
-        private let sessionQueue = DispatchQueue(label: "com.kosflow.receipt.camera")
-        private let videoDataQueue = DispatchQueue(label: "com.kosflow.receipt.videodata", qos: .userInteractive)
-        private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-        private var videoDevice: AVCaptureDevice?
-        private var isConfigured = false
-        private var inFlightDelegates: [Int64: PhotoCaptureDelegate] = [:]
-        private var onFrameReady: (@Sendable (UIImage) -> Void)?
-        private var lastRenderedTimestamp: CFTimeInterval = 0
-
-        deinit {
-            let captureSession = session
-            sessionQueue.async {
-                if captureSession.isRunning {
-                    captureSession.stopRunning()
-                }
-            }
-        }
-
-        func configureAndStart(
-            onFrameReady: @escaping @Sendable (UIImage) -> Void,
-            onConfigured: @escaping @Sendable (Bool) -> Void,
-            onUnavailable: @escaping @Sendable () -> Void
-        ) {
-            sessionQueue.async {
-                self.onFrameReady = onFrameReady
-
-                if !self.isConfigured {
-                    let device =
-                        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-                        ?? AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back)
-                        ?? AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back)
-                        ?? AVCaptureDevice.default(for: .video)
-
-                    guard let device,
-                          let input = try? AVCaptureDeviceInput(device: device),
-                          self.session.canAddInput(input)
-                    else {
-                        onUnavailable()
-                        return
-                    }
-
-                    self.videoDevice = device
-                    self.session.beginConfiguration()
-                    if self.session.canSetSessionPreset(.high) {
-                        self.session.sessionPreset = .high
-                    } else if self.session.canSetSessionPreset(.photo) {
-                        self.session.sessionPreset = .photo
-                    }
-                    self.session.addInput(input)
-
-                    self.videoDataOutput.videoSettings = [
-                        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                    ]
-                    self.videoDataOutput.alwaysDiscardsLateVideoFrames = true
-                    self.videoDataOutput.setSampleBufferDelegate(self, queue: self.videoDataQueue)
-                    if self.session.canAddOutput(self.videoDataOutput) {
-                        self.session.addOutput(self.videoDataOutput)
-                        if let videoConnection = self.videoDataOutput.connection(with: .video),
-                           videoConnection.isVideoRotationAngleSupported(90) {
-                            videoConnection.videoRotationAngle = 90
-                        }
-                    }
-
-                    if self.session.canAddOutput(self.photoOutput) {
-                        self.session.addOutput(self.photoOutput)
-                        if let photoConnection = self.photoOutput.connection(with: .video),
-                           photoConnection.isVideoRotationAngleSupported(90) {
-                            photoConnection.videoRotationAngle = 90
-                        }
-                    }
-
-                    self.session.commitConfiguration()
-                    self.isConfigured = true
-
-                    let hasFlash = device.hasFlash || device.hasTorch
-                    onConfigured(hasFlash)
-                }
-
-                if self.isConfigured && !self.session.isRunning {
-                    self.session.startRunning()
-                }
-            }
-        }
-
-        nonisolated func captureOutput(
-            _ output: AVCaptureOutput,
-            didOutput sampleBuffer: CMSampleBuffer,
-            from connection: AVCaptureConnection
-        ) {
-            let now = CACurrentMediaTime()
-            guard now - lastRenderedTimestamp >= 0.030 else { return }
-            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-            lastRenderedTimestamp = now
-
-            let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-            guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
-            let image = UIImage(cgImage: cgImage)
-            onFrameReady?(image)
-        }
-
-        func setActive(_ active: Bool) {
-            sessionQueue.async {
-                guard self.isConfigured else { return }
-                if active {
-                    if !self.session.isRunning {
-                        self.session.startRunning()
-                    }
-                } else {
-                    self.applyTorch(false)
-                    if self.session.isRunning {
-                        self.session.stopRunning()
-                    }
-                }
-            }
-        }
-
-        func setTorchEnabled(_ enabled: Bool) {
-            sessionQueue.async {
-                self.applyTorch(enabled)
-            }
-        }
-
-        private func applyTorch(_ enabled: Bool) {
-            guard let device = videoDevice, device.hasTorch else { return }
-            let desiredMode: AVCaptureDevice.TorchMode = enabled ? .on : .off
-            guard device.torchMode != desiredMode else { return }
-            do {
-                try device.lockForConfiguration()
-                device.torchMode = desiredMode
-                device.unlockForConfiguration()
-            } catch {
-                // Ignore torch configuration errors gracefully
-            }
-        }
-
-        func capturePhoto(
-            flashEnabled: Bool,
-            completion: @escaping @Sendable (Result<UIImage, Error>) -> Void
-        ) {
-            sessionQueue.async {
-                guard self.isConfigured else {
-                    completion(.failure(ReceiptCaptureError.cameraNotReady))
-                    return
-                }
-
-                if !self.session.isRunning {
-                    self.session.startRunning()
-                }
-
-                guard self.photoOutput.connection(with: .video) != nil else {
-                    completion(.failure(ReceiptCaptureError.cameraNotReady))
-                    return
-                }
-
-                let settings = AVCapturePhotoSettings()
-                if self.photoOutput.supportedFlashModes.contains(.on),
-                   self.photoOutput.supportedFlashModes.contains(.off) {
-                    settings.flashMode = flashEnabled ? .on : .off
-                }
-
-                let uniqueID = settings.uniqueID
-                let captureDelegate = PhotoCaptureDelegate { [weak self] result in
-                    self?.sessionQueue.async {
-                        self?.inFlightDelegates.removeValue(forKey: uniqueID)
-                    }
-                    completion(result)
-                }
-                self.inFlightDelegates[uniqueID] = captureDelegate
-                self.photoOutput.capturePhoto(with: settings, delegate: captureDelegate)
-            }
-        }
-
-        func stopAndCleanup() {
-            sessionQueue.async {
-                self.onFrameReady = nil
-                self.inFlightDelegates.removeAll()
-                self.applyTorch(false)
-                if self.session.isRunning {
-                    self.session.stopRunning()
-                }
-            }
-        }
-    }
-
-    private final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
-        private let completion: @Sendable (Result<UIImage, Error>) -> Void
-
-        init(completion: @escaping @Sendable (Result<UIImage, Error>) -> Void) {
-            self.completion = completion
-        }
-
-        nonisolated func photoOutput(
-            _ output: AVCapturePhotoOutput,
-            didFinishProcessingPhoto photo: AVCapturePhoto,
-            error: Error?
-        ) {
-            if let error {
-                completion(.failure(error))
-                return
-            }
-
-            guard let data = photo.fileDataRepresentation(),
-                  let image = UIImage(data: data)
-            else {
-                completion(.failure(ReceiptCaptureError.emptyImageData))
-                return
-            }
-
-            completion(.success(image))
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onPicked(nil)
+            parent.dismiss()
         }
     }
 }
-
-private enum ReceiptCaptureError: LocalizedError {
-    case emptyImageData
-    case cameraNotReady
-
-    var errorDescription: String? {
-        switch self {
-        case .emptyImageData:
-            return "Data foto struk kosong."
-        case .cameraNotReady:
-            return "Kamera belum siap. Tunggu sebentar lalu coba lagi."
-        }
-    }
-}
-
-// MARK: - Fullscreen Receipt Zoom Viewer
 
 private struct ReceiptZoomPreviewModal: View {
     @Environment(\.dismiss) private var dismiss

@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreImage
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -181,45 +182,48 @@ struct QuickScanExpenseSheet: View {
     @ViewBuilder
     private func cameraBackgroundStage(fullWidth: CGFloat, frameSize: CGSize, centerY: CGFloat) -> some View {
         if cameraState == .ready {
-            ReceiptCameraPreviewView(
-                isFlashOn: $isFlashOn,
-                hasFlashHardware: $hasFlashHardware,
-                captureTrigger: captureTrigger,
-                isActive: stage == .camera,
-                onCameraUnavailable: {
-                    cameraState = .unavailable
-                },
-                onPhotoCaptured: { result in
-                    isCapturingPhoto = false
-                    switch result {
-                    case .success(let image):
-                        Task { await processCapturedImage(image) }
-                    case .failure:
-                        errorMessage = "Gagal mengambil foto struk. Coba ulangi atau pilih dari Galeri."
-                        UINotificationFeedbackGenerator().notificationOccurred(.error)
+            ZStack {
+                ReceiptCameraPreviewView(
+                    isFlashOn: $isFlashOn,
+                    hasFlashHardware: $hasFlashHardware,
+                    captureTrigger: captureTrigger,
+                    isActive: stage == .camera,
+                    onCameraUnavailable: {
+                        cameraState = .unavailable
+                    },
+                    onPhotoCaptured: { result in
+                        isCapturingPhoto = false
+                        switch result {
+                        case .success(let image):
+                            Task { await processCapturedImage(image) }
+                        case .failure:
+                            errorMessage = "Gagal mengambil foto struk. Coba ulangi atau pilih dari Galeri."
+                            UINotificationFeedbackGenerator().notificationOccurred(.error)
+                        }
                     }
-                }
-            )
-            .ignoresSafeArea()
-            .overlay {
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+
                 Color.black.opacity(0.46)
+                    .ignoresSafeArea()
                     .mask(
                         ReceiptCutoutMask(frameSize: frameSize, centerY: centerY, cornerRadius: 20)
                             .fill(style: FillStyle(eoFill: true))
                     )
-                    .overlay {
-                        ZStack {
-                            ReceiptCornerBrackets(size: frameSize, cornerLength: 26, cornerRadius: 20)
-                                .position(x: fullWidth / 2, y: centerY)
+                    .allowsHitTesting(false)
 
-                            Text("Arahkan ke struk belanja atau pilih dari Galeri")
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.92))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                                .position(x: fullWidth / 2, y: centerY + (frameSize.height / 2) + 24)
-                        }
-                    }
+                ReceiptCornerBrackets(size: frameSize, cornerLength: 26, cornerRadius: 20)
+                    .position(x: fullWidth / 2, y: centerY)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+
+                Text("Arahkan ke struk belanja atau pilih dari Galeri")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .position(x: fullWidth / 2, y: centerY + (frameSize.height / 2) + 24)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
@@ -1089,19 +1093,26 @@ private struct ReceiptCornerBrackets: View {
 // MARK: - Live AVFoundation Camera Preview View
 
 private final class CameraPreviewUIView: UIView {
-    override class var layerClass: AnyClass {
-        AVCaptureVideoPreviewLayer.self
-    }
-
-    var videoPreviewLayer: AVCaptureVideoPreviewLayer {
-        layer as! AVCaptureVideoPreviewLayer
-    }
+    let imageView: UIImageView = {
+        let view = UIImageView()
+        view.contentMode = .scaleAspectFill
+        view.clipsToBounds = true
+        view.backgroundColor = .black
+        return view
+    }()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
-        videoPreviewLayer.videoGravity = .resizeAspectFill
-        videoPreviewLayer.backgroundColor = UIColor.black.cgColor
+        clipsToBounds = true
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(imageView)
+        NSLayoutConstraint.activate([
+            imageView.topAnchor.constraint(equalTo: topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
     }
 
     required init?(coder: NSCoder) {
@@ -1135,6 +1146,7 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {
+        context.coordinator.attachPreviewView(uiView)
         context.coordinator.onCameraUnavailable = onCameraUnavailable
         context.coordinator.onPhotoCaptured = onPhotoCaptured
 
@@ -1166,6 +1178,7 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
         var onCameraUnavailable: @MainActor @Sendable () -> Void
         var onPhotoCaptured: @MainActor @Sendable (Result<UIImage, Error>) -> Void
 
+        private weak var previewView: CameraPreviewUIView?
         private let worker = CameraSessionWorker()
 
         init(
@@ -1179,12 +1192,16 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
         }
 
         func attachPreviewView(_ previewView: CameraPreviewUIView) {
-            previewView.videoPreviewLayer.videoGravity = .resizeAspectFill
-            previewView.videoPreviewLayer.session = worker.session
+            self.previewView = previewView
         }
 
         func startSetup(onFlashReady: @escaping @MainActor @Sendable (Bool) -> Void) {
             worker.configureAndStart(
+                onFrameReady: { [weak self] image in
+                    Task { @MainActor [weak self] in
+                        self?.previewView?.imageView.image = image
+                    }
+                },
                 onConfigured: { hasFlash in
                     Task { @MainActor in
                         onFlashReady(hasFlash)
@@ -1207,9 +1224,19 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
         }
 
         func capturePhoto(flashEnabled: Bool) {
+            let fallbackImage = previewView?.imageView.image
             worker.capturePhoto(flashEnabled: flashEnabled) { [weak self] result in
                 Task { @MainActor [weak self] in
-                    self?.onPhotoCaptured(result)
+                    switch result {
+                    case .success:
+                        self?.onPhotoCaptured(result)
+                    case .failure:
+                        if let fallbackImage {
+                            self?.onPhotoCaptured(.success(fallbackImage))
+                        } else {
+                            self?.onPhotoCaptured(result)
+                        }
+                    }
                 }
             }
         }
@@ -1219,13 +1246,18 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
         }
     }
 
-    private final class CameraSessionWorker: @unchecked Sendable {
+    private final class CameraSessionWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
         let session = AVCaptureSession()
         private let photoOutput = AVCapturePhotoOutput()
+        private let videoDataOutput = AVCaptureVideoDataOutput()
         private let sessionQueue = DispatchQueue(label: "com.kosflow.receipt.camera")
+        private let videoDataQueue = DispatchQueue(label: "com.kosflow.receipt.videodata", qos: .userInteractive)
+        private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
         private var videoDevice: AVCaptureDevice?
         private var isConfigured = false
         private var inFlightDelegates: [Int64: PhotoCaptureDelegate] = [:]
+        private var onFrameReady: (@Sendable (UIImage) -> Void)?
+        private var lastRenderedTimestamp: CFTimeInterval = 0
 
         deinit {
             let captureSession = session
@@ -1237,10 +1269,13 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
         }
 
         func configureAndStart(
+            onFrameReady: @escaping @Sendable (UIImage) -> Void,
             onConfigured: @escaping @Sendable (Bool) -> Void,
             onUnavailable: @escaping @Sendable () -> Void
         ) {
             sessionQueue.async {
+                self.onFrameReady = onFrameReady
+
                 if !self.isConfigured {
                     let device =
                         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
@@ -1258,16 +1293,34 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
 
                     self.videoDevice = device
                     self.session.beginConfiguration()
-                    if self.session.canSetSessionPreset(.photo) {
-                        self.session.sessionPreset = .photo
-                    } else if self.session.canSetSessionPreset(.high) {
+                    if self.session.canSetSessionPreset(.high) {
                         self.session.sessionPreset = .high
+                    } else if self.session.canSetSessionPreset(.photo) {
+                        self.session.sessionPreset = .photo
                     }
                     self.session.addInput(input)
 
+                    self.videoDataOutput.videoSettings = [
+                        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                    ]
+                    self.videoDataOutput.alwaysDiscardsLateVideoFrames = true
+                    self.videoDataOutput.setSampleBufferDelegate(self, queue: self.videoDataQueue)
+                    if self.session.canAddOutput(self.videoDataOutput) {
+                        self.session.addOutput(self.videoDataOutput)
+                        if let videoConnection = self.videoDataOutput.connection(with: .video),
+                           videoConnection.isVideoRotationAngleSupported(90) {
+                            videoConnection.videoRotationAngle = 90
+                        }
+                    }
+
                     if self.session.canAddOutput(self.photoOutput) {
                         self.session.addOutput(self.photoOutput)
+                        if let photoConnection = self.photoOutput.connection(with: .video),
+                           photoConnection.isVideoRotationAngleSupported(90) {
+                            photoConnection.videoRotationAngle = 90
+                        }
                     }
+
                     self.session.commitConfiguration()
                     self.isConfigured = true
 
@@ -1279,6 +1332,22 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
                     self.session.startRunning()
                 }
             }
+        }
+
+        nonisolated func captureOutput(
+            _ output: AVCaptureOutput,
+            didOutput sampleBuffer: CMSampleBuffer,
+            from connection: AVCaptureConnection
+        ) {
+            let now = CACurrentMediaTime()
+            guard now - lastRenderedTimestamp >= 0.030 else { return }
+            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+            lastRenderedTimestamp = now
+
+            let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+            guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
+            let image = UIImage(cgImage: cgImage)
+            onFrameReady?(image)
         }
 
         func setActive(_ active: Bool) {
@@ -1355,6 +1424,7 @@ private struct ReceiptCameraPreviewView: UIViewRepresentable {
 
         func stopAndCleanup() {
             sessionQueue.async {
+                self.onFrameReady = nil
                 self.inFlightDelegates.removeAll()
                 self.applyTorch(false)
                 if self.session.isRunning {

@@ -51,9 +51,9 @@ Status kode standar:
 ### B. Wallets (`backend/src/routes/wallets.routes.ts`)
 | Method | Endpoint | Auth | Deskripsi |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/wallets` | Bearer JWT (Owner) | Daftar dompet aktif milik `userId` (`isDefault DESC, createdAt ASC`) beserta `institutionCode` & `cardNumber` |
+| `GET` | `/api/v1/wallets` | Bearer JWT (Owner) | Daftar dompet milik `userId` (`isDefault DESC, createdAt ASC`) beserta `institutionCode` & `cardNumber`; dukung `?includeArchived=true` untuk menyertakan dompet terarsip |
 | `POST` | `/api/v1/wallets` | Bearer JWT (Owner) | Buat dompet (`cash`/`bank`/`ewallet`, `initialBalanceIdr`, `isDefault`, opsional `institutionCode` & `cardNumber`) |
-| `PATCH` | `/api/v1/wallets/:id` | Bearer JWT (Owner) | Ubah nama/tipe/`institutionCode`/`cardNumber`, set `isDefault` (atomik 1 default per user), atau arsipkan (`isArchived`) |
+| `PATCH` | `/api/v1/wallets/:id` | Bearer JWT (Owner) | Ubah nama/tipe/`institutionCode`/`cardNumber`, set `isDefault` (atomik 1 default per user), atau arsipkan/pulihkan (`isArchived: true/false`) |
 
 ### C. Transactions & Dashboard (`backend/src/routes/transactions.routes.ts`)
 | Method | Endpoint | Auth | Deskripsi |

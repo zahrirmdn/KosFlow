@@ -122,10 +122,14 @@ final class APIClient: Sendable {
 
     // MARK: - Wallets Endpoints
 
-    func fetchWallets() async throws -> [WalletDTO] {
+    func fetchWallets(includeArchived: Bool = false) async throws -> [WalletDTO] {
+        let queryItems = includeArchived
+            ? [URLQueryItem(name: "includeArchived", value: "true")]
+            : []
         let response: WalletsResponse = try await request(
             method: "GET",
-            path: "/wallets"
+            path: "/wallets",
+            queryItems: queryItems
         )
         return response.wallets
     }

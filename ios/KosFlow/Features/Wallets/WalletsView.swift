@@ -10,6 +10,7 @@ struct WalletsView: View {
     @State private var editingWallet: WalletDTO?
     @State private var showTransferSheet = false
     @State private var showAllCardsSheet = false
+    @State private var showArchivedSheet = false
     @State private var showGoalsTracker = false
     @State private var walletToArchive: WalletDTO?
     @State private var selectedPersonalTx: TransactionDTO?
@@ -18,6 +19,10 @@ struct WalletsView: View {
 
     private var activeWallets: [WalletDTO] {
         viewModel.activeWallets
+    }
+
+    private var archivedWallets: [WalletDTO] {
+        viewModel.archivedWallets
     }
 
     private var selectedWallet: WalletDTO? {
@@ -68,15 +73,42 @@ struct WalletsView: View {
                 } else if activeWallets.isEmpty {
                     KosFlowEmptyStateCard(
                         icon: "wallet.bifold",
-                        title: "Belum Ada Dompet",
-                        message: "Tambahkan dompet Tunai, Bank, atau E-Wallet untuk mencatat saldo Anda.",
-                        actionTitle: "Tambah Dompet Pertama"
+                        title: archivedWallets.isEmpty ? "Belum Ada Dompet" : "Tidak Ada Dompet Aktif",
+                        message: archivedWallets.isEmpty
+                            ? "Tambahkan dompet Tunai, Bank, atau E-Wallet untuk mencatat saldo Anda."
+                            : "Semua dompet Anda sedang berada di arsip. Tambah dompet baru atau pulihkan dari arsip.",
+                        actionTitle: "Tambah Dompet Baru"
                     ) {
                         showAddSheet = true
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
+                    .listRowInsets(EdgeInsets(top: 8, leading: KosFlowMetrics.screenPadding, bottom: 10, trailing: KosFlowMetrics.screenPadding))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+
+                    if !archivedWallets.isEmpty {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showArchivedSheet = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "archivebox.fill")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.accentPrimary)
+                                Text("Lihat Dompet Diarsipkan (\(archivedWallets.count))")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.textTertiary)
+                            }
+                            .kosFlowCard(radius: 18, padding: 14)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 0, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
                 } else {
                     StackedWalletPocketView(
                         wallets: activeWallets,
@@ -219,9 +251,27 @@ struct WalletsView: View {
             .sheet(isPresented: $showAllCardsSheet) {
                 AllWalletCardsSheet(
                     wallets: activeWallets,
+                    archivedCount: archivedWallets.count,
+                    selectedWalletId: $selectedWalletId,
+                    isBalanceHidden: isBalanceHidden,
+                    onOpenArchived: {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                            showArchivedSheet = true
+                        }
+                    }
+                )
+            }
+            .sheet(isPresented: $showArchivedSheet) {
+                ArchivedWalletsSheet(
+                    viewModel: viewModel,
                     selectedWalletId: $selectedWalletId,
                     isBalanceHidden: isBalanceHidden
-                )
+                ) { restored in
+                    feedbackCenter.showSuccess(
+                        title: "Dompet Dipulihkan",
+                        message: "\"\(restored.name)\" kembali aktif dan saldonya sudah dihitung kembali ke Total Saldo."
+                    )
+                }
             }
             .alert(
                 "Arsipkan Dompet?",
@@ -238,14 +288,30 @@ struct WalletsView: View {
                     Task {
                         let ok = await viewModel.archiveWallet(wallet)
                         if ok {
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
                             syncSelectionIfNeeded()
+                            feedbackCenter.showSuccess(
+                                title: "Dompet Diarsipkan",
+                                message: "\"\(wallet.name)\" disembunyikan dari daftar aktif. Saldo dan riwayat transaksi tetap aman dan bisa dipulihkan kapan saja."
+                            )
+                        } else {
+                            feedbackCenter.showError(
+                                title: "Gagal Mengarsipkan",
+                                message: viewModel.errorMessage ?? "Tidak dapat mengarsipkan dompet ini."
+                            )
                         }
                         walletToArchive = nil
                     }
                 }
             } message: { wallet in
-                Text("Dompet \"\(wallet.name)\" akan disembunyikan dari daftar dompet aktif. Riwayat transaksi sebelumnya tetap tersimpan.")
+                if wallet.balanceIdr != 0 {
+                    Text(
+                        "Dompet \"\(wallet.name)\" masih memiliki saldo \(RupiahFormatter.string(from: wallet.balanceIdr, hidden: isBalanceHidden)). Jika diarsipkan, saldonya tidak ikut dihitung ke Total Saldo aktif, namun riwayat transaksi tetap aman dan dapat dipulihkan kapan saja."
+                    )
+                } else {
+                    Text(
+                        "Dompet \"\(wallet.name)\" akan disembunyikan dari daftar dompet aktif. Riwayat transaksi tetap tersimpan dan dapat dipulihkan kapan saja."
+                    )
+                }
             }
             .alert(
                 "Hapus Catatan Transaksi?",
@@ -311,11 +377,22 @@ struct WalletsView: View {
 
             Spacer()
 
-            KosFlowCircleIconButton(
-                systemImage: "plus",
-                accessibilityLabel: "Tambah dompet baru"
-            ) {
-                showAddSheet = true
+            HStack(spacing: 10) {
+                if !archivedWallets.isEmpty {
+                    KosFlowCircleIconButton(
+                        systemImage: "archivebox",
+                        accessibilityLabel: "Lihat dompet diarsipkan"
+                    ) {
+                        showArchivedSheet = true
+                    }
+                }
+
+                KosFlowCircleIconButton(
+                    systemImage: "plus",
+                    accessibilityLabel: "Tambah dompet baru"
+                ) {
+                    showAddSheet = true
+                }
             }
         }
         .padding(.horizontal, KosFlowMetrics.screenPadding)
@@ -919,8 +996,10 @@ private struct InstitutionBrandPickerSheet: View {
 private struct AllWalletCardsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let wallets: [WalletDTO]
+    let archivedCount: Int
     @Binding var selectedWalletId: String?
     let isBalanceHidden: Bool
+    let onOpenArchived: () -> Void
 
     var body: some View {
         KosFlowSheetScaffold(
@@ -1005,7 +1084,178 @@ private struct AllWalletCardsSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
+
+                if archivedCount > 0 {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        dismiss()
+                        onOpenArchived()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "archivebox.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+                            Text("Dompet Diarsipkan (\(archivedCount))")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textPrimary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textTertiary)
+                        }
+                        .padding(14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(KosFlowColors.bgInset)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                }
             }
+        }
+    }
+}
+
+// MARK: - Archived Wallets Restore Sheet
+
+private struct ArchivedWalletsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let viewModel: WalletsViewModel
+    @Binding var selectedWalletId: String?
+    let isBalanceHidden: Bool
+    let onRestored: (WalletDTO) -> Void
+
+    @State private var restoringWalletId: String?
+    @State private var localError: String?
+
+    private var archivedWallets: [WalletDTO] {
+        viewModel.archivedWallets
+    }
+
+    var body: some View {
+        KosFlowSheetScaffold(
+            title: "Dompet Diarsipkan",
+            onClose: { dismiss() },
+            errorMessage: localError
+        ) {
+            if archivedWallets.isEmpty {
+                KosFlowEmptyStateCard(
+                    icon: "archivebox",
+                    title: "Tidak Ada Dompet Diarsipkan",
+                    message: "Dompet yang Anda arsipkan akan tersimpan rapi di sini dan dapat dipulihkan kapan saja."
+                )
+            } else {
+                VStack(spacing: 12) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(KosFlowColors.accentPrimary)
+                            .padding(.top, 1)
+
+                        Text("Saldo dompet di arsip tidak dihitung ke Total Saldo aktif. Ketuk Pulihkan untuk mengaktifkan kembali.")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(KosFlowColors.bgInset)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                            )
+                    )
+
+                    ForEach(archivedWallets) { wallet in
+                        let brand = WalletBrandCatalog.resolve(for: wallet)
+                        let cardText = WalletCardNumberFormatter.displayText(
+                            cardNumber: wallet.cardNumber,
+                            isHidden: isBalanceHidden
+                        )
+                        let isRestoringThis = restoringWalletId == wallet.id
+
+                        HStack(spacing: 12) {
+                            WalletBrandLogoView(brand: brand, size: 42)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(wallet.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                    .lineLimit(1)
+
+                                Text(cardText ?? wallet.type.displayName)
+                                    .font(
+                                        cardText != nil
+                                            ? .system(size: 12, weight: .medium, design: .monospaced)
+                                            : .system(size: 12)
+                                    )
+                                    .monospacedDigit()
+                                    .foregroundStyle(KosFlowColors.textSecondary)
+
+                                Text(RupiahFormatter.string(from: wallet.balanceIdr, hidden: isBalanceHidden))
+                                    .font(.system(size: 13, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                    .padding(.top, 1)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Button {
+                                Task { await restore(wallet) }
+                            } label: {
+                                Group {
+                                    if isRestoringThis {
+                                        ProgressView()
+                                            .tint(KosFlowColors.accentPrimary)
+                                    } else {
+                                        Text("Pulihkan")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(KosFlowColors.accentPrimary)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(height: 34)
+                                .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.12)))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(restoringWalletId != nil)
+                        }
+                        .padding(14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(KosFlowColors.bgCard)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                                )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func restore(_ wallet: WalletDTO) async {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        localError = nil
+        restoringWalletId = wallet.id
+        let ok = await viewModel.restoreWallet(wallet)
+        restoringWalletId = nil
+
+        if ok {
+            selectedWalletId = wallet.id
+            dismiss()
+            onRestored(wallet)
+        } else {
+            localError = viewModel.errorMessage ?? "Gagal memulihkan dompet."
         }
     }
 }

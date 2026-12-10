@@ -78,3 +78,7 @@ export const UpdateWalletSchema = z
 export const WalletIdParamSchema = z.object({
   id: UuidSchema,
 });
+
+export const WalletListQuerySchema = z.object({
+  includeArchived: z.enum(['true', 'false']).optional(),
+});

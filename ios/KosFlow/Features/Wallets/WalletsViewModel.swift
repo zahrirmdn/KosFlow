@@ -20,6 +20,10 @@ final class WalletsViewModel {
         wallets.filter { !$0.isArchived }
     }
 
+    var archivedWallets: [WalletDTO] {
+        wallets.filter { $0.isArchived }
+    }
+
     func load(selectedWalletId: String? = nil) async {
         if wallets.isEmpty,
            let cached = OfflineCacheStore.shared.load(CachePayload.self, forKey: "wallets") {
@@ -32,7 +36,7 @@ final class WalletsViewModel {
         defer { isLoading = false }
 
         do {
-            wallets = try await APIClient.shared.fetchWallets()
+            wallets = try await APIClient.shared.fetchWallets(includeArchived: true)
             isOfflineMode = false
             let targetId = selectedWalletId ?? activeWallets.first(where: { $0.isDefault })?.id ?? activeWallets.first?.id
             if let targetId {
@@ -168,6 +172,30 @@ final class WalletsViewModel {
                 )
             )
             await load()
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func restoreWallet(_ wallet: WalletDTO) async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.updateWallet(
+                id: wallet.id,
+                payload: UpdateWalletRequest(
+                    name: nil,
+                    type: nil,
+                    institutionCode: nil,
+                    cardNumber: nil,
+                    isDefault: nil,
+                    isArchived: false
+                )
+            )
+            await load(selectedWalletId: wallet.id)
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             return true
         } catch {
             errorMessage = error.localizedDescription

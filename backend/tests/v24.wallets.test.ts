@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   CreateWalletSchema,
   UpdateWalletSchema,
+  WalletListQuerySchema,
   normalizeOptionalCardNumber,
   normalizeOptionalInstitutionCode,
 } from '../src/validators/wallets.validator.js';
@@ -64,5 +65,15 @@ describe('v2.4 Wallet Institution & Card Number Validation', () => {
       }).success,
       false
     );
+  });
+
+  it('validates includeArchived query param and archive/unarchive patch payload', () => {
+    assert.equal(WalletListQuerySchema.safeParse({}).success, true);
+    assert.equal(WalletListQuerySchema.safeParse({ includeArchived: 'true' }).success, true);
+    assert.equal(WalletListQuerySchema.safeParse({ includeArchived: 'false' }).success, true);
+    assert.equal(WalletListQuerySchema.safeParse({ includeArchived: 'invalid' }).success, false);
+
+    assert.equal(UpdateWalletSchema.safeParse({ isArchived: true }).success, true);
+    assert.equal(UpdateWalletSchema.safeParse({ isArchived: false }).success, true);
   });
 });

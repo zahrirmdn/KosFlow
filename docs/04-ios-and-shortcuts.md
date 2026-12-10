@@ -106,6 +106,9 @@ Implementasi acuan: `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `ios/KosFlow
   - Kartu-kartu aktif ditampilkan bertumpuk secara vertikal di belakang satu kantong kulit hitam matte (`WalletPocketShape`), dengan kartu terpilih di depan dan kartu lainnya mengintip bertingkat di belakang.
   - Mengetuk kartu belakang memicu animasi `.spring` halus untuk menukar posisi kartu aktif, memperbarui nominal saldo di kantong depan (`.numericText()`), dan memuat mutasi dompet terpilih.
 - **Katalog Brand Indonesia & Nomor Kartu (`WalletBrandCatalog.swift`):**
-  - Pada `WalletFormSheet`, tipe **Bank** menyediakan pemilih 16 bank umum Indonesia (BCA, Mandiri, BRI, BNI, BSI, CIMB Niaga, Bank Jago, SeaBank, blu, Jenius, Permata, Danamon, OCBC, Mega, Neo, Allo) beserta `"Bank Lainnya"`, dan tipe **E-Wallet** menyediakan GoPay, OVO, DANA, ShopeePay, LinkAja beserta `"E-Wallet Lainnya"`, lengkap dengan emblem logo vector & warna kartu khas.
+  - Pada `WalletFormSheet`, tipe **Bank** menyediakan pemilih 16 bank umum Indonesia (BCA, Mandiri, BRI, BNI, BSI, CIMB Niaga, Bank Jago, SeaBank, blu, Jenius, Permata, Danamon, OCBC, Mega, Neo, Allo) beserta `"Bank Lainnya"`, dan tipe **E-Wallet** menyediakan GoPay, OVO, DANA, ShopeePay, LinkAja beserta `"E-Wallet Lainnya"`, lengkap dengan emblem logo & warna kartu khas.
   - Mendukung input opsional **Nomor Kartu** (auto-format 4 digit, disimpan di `wallets.card_number`), serta otomatis ter-mask (`•••• •••• •••• XXXX`) saat `isBalanceHidden` aktif.
+- **Arsip & Pemulihan Dompet (`ArchivedWalletsSheet`):**
+  - Pengguna dapat mengarsipkan dompet aktif lewat aksi cepat **Arsipkan** (riwayat transaksi dan saldo tetap terjaga di database, sementara saldo dompet terarsip dikecualikan dari Total Saldo aktif).
+  - Tombol arsip di header `WalletsView` maupun tautan di `AllWalletCardsSheet` membuka `ArchivedWalletsSheet` untuk melihat dompet terarsip dan memulihkannya kembali (`isArchived: false`) dalam 1 ketukan.
 

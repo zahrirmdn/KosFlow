@@ -9,6 +9,7 @@ import {
   CreateWalletSchema,
   UpdateWalletSchema,
   WalletIdParamSchema,
+  WalletListQuerySchema,
   WalletSchema,
   normalizeOptionalCardNumber,
   normalizeOptionalInstitutionCode,
@@ -38,8 +39,11 @@ const listWalletsRoute = createRoute({
   method: 'get',
   path: '/',
   tags: ['Wallets'],
-  summary: 'Daftar seluruh dompet aktif milik user',
+  summary: 'Daftar dompet milik user (default aktif saja, dukung ?includeArchived=true)',
   security: [{ BearerAuth: [] }],
+  request: {
+    query: WalletListQuerySchema,
+  },
   responses: {
     200: {
       description: 'Daftar dompet user',
@@ -58,12 +62,18 @@ const listWalletsRoute = createRoute({
 
 walletsRoutes.openapi(listWalletsRoute, async (c) => {
   const userId = c.get('userId');
+  const query = c.req.valid('query');
+  const includeArchived = query.includeArchived === 'true';
 
   const rows = await db
     .select()
     .from(wallets)
-    .where(and(eq(wallets.userId, userId), eq(wallets.isArchived, false)))
-    .orderBy(desc(wallets.isDefault), asc(wallets.createdAt));
+    .where(
+      includeArchived
+        ? eq(wallets.userId, userId)
+        : and(eq(wallets.userId, userId), eq(wallets.isArchived, false))
+    )
+    .orderBy(asc(wallets.isArchived), desc(wallets.isDefault), asc(wallets.createdAt));
 
   return c.json({ wallets: rows.map(serializeWallet) }, 200);
 });

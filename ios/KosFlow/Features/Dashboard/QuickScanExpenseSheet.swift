@@ -137,12 +137,19 @@ struct QuickScanExpenseSheet: View {
 
     private var cameraStageView: some View {
         GeometryReader { geometry in
-            let frameWidth = min(geometry.size.width - 56, 300)
+            let fullWidth = geometry.size.width
+            let fullHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
+            let frameWidth = min(fullWidth - 56, 300)
             let frameHeight = min(geometry.size.height * 0.48, 410)
             let receiptFrame = CGSize(width: frameWidth, height: frameHeight)
+            let cutoutCenterY = geometry.safeAreaInsets.top + (geometry.size.height * 0.46)
 
-            ZStack {
-                cameraBackgroundStage(frameSize: receiptFrame)
+            ZStack(alignment: .top) {
+                cameraBackgroundStage(
+                    fullWidth: fullWidth,
+                    frameSize: receiptFrame,
+                    centerY: cutoutCenterY
+                )
 
                 VStack(spacing: 0) {
                     cameraTopBar
@@ -155,17 +162,7 @@ struct QuickScanExpenseSheet: View {
                         ProgressView()
                             .tint(.white)
                             .scaleEffect(1.1)
-                    } else if cameraState == .ready {
-                        VStack(spacing: 18) {
-                            ReceiptCornerBrackets(size: receiptFrame, cornerLength: 26, cornerRadius: 20)
-
-                            Text("Arahkan ke struk belanja atau pilih dari Galeri")
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.90))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        }
-                    } else {
+                    } else if cameraState != .ready {
                         cameraFallbackOverlay
                     }
 
@@ -176,17 +173,22 @@ struct QuickScanExpenseSheet: View {
                         .padding(.bottom, 22)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: fullHeight) { _, _ in }
         }
     }
 
     @ViewBuilder
-    private func cameraBackgroundStage(frameSize: CGSize) -> some View {
+    private func cameraBackgroundStage(fullWidth: CGFloat, frameSize: CGSize, centerY: CGFloat) -> some View {
         if cameraState == .ready {
             ReceiptCameraPreviewView(
                 isFlashOn: $isFlashOn,
                 hasFlashHardware: $hasFlashHardware,
                 captureTrigger: captureTrigger,
                 isActive: stage == .camera,
+                onCameraUnavailable: {
+                    cameraState = .unavailable
+                },
                 onPhotoCaptured: { result in
                     isCapturingPhoto = false
                     switch result {
@@ -199,15 +201,28 @@ struct QuickScanExpenseSheet: View {
                 }
             )
             .ignoresSafeArea()
-            .overlay(
+            .overlay {
                 Color.black.opacity(0.46)
-                    .ignoresSafeArea()
                     .mask(
-                        ReceiptCutoutMask(frameSize: frameSize, cornerRadius: 20)
+                        ReceiptCutoutMask(frameSize: frameSize, centerY: centerY, cornerRadius: 20)
                             .fill(style: FillStyle(eoFill: true))
                     )
+                    .overlay {
+                        ZStack {
+                            ReceiptCornerBrackets(size: frameSize, cornerLength: 26, cornerRadius: 20)
+                                .position(x: fullWidth / 2, y: centerY)
+
+                            Text("Arahkan ke struk belanja atau pilih dari Galeri")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.92))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                                .position(x: fullWidth / 2, y: centerY + (frameSize.height / 2) + 24)
+                        }
+                    }
+                    .ignoresSafeArea()
                     .allowsHitTesting(false)
-            )
+            }
         } else {
             Color(hex: 0x111318)
                 .ignoresSafeArea()
@@ -1005,6 +1020,7 @@ struct QuickScanExpenseSheet: View {
 
 private struct ReceiptCutoutMask: Shape {
     let frameSize: CGSize
+    let centerY: CGFloat
     let cornerRadius: CGFloat
 
     func path(in rect: CGRect) -> Path {
@@ -1012,7 +1028,7 @@ private struct ReceiptCutoutMask: Shape {
         path.addRect(rect)
         let cutoutRect = CGRect(
             x: (rect.width - frameSize.width) / 2,
-            y: (rect.height - frameSize.height) / 2,
+            y: centerY - (frameSize.height / 2),
             width: frameSize.width,
             height: frameSize.height
         )
@@ -1072,211 +1088,321 @@ private struct ReceiptCornerBrackets: View {
 
 // MARK: - Live AVFoundation Camera Preview View
 
-private struct ReceiptCameraPreviewView: UIViewControllerRepresentable {
+private final class CameraPreviewUIView: UIView {
+    override class var layerClass: AnyClass {
+        AVCaptureVideoPreviewLayer.self
+    }
+
+    var videoPreviewLayer: AVCaptureVideoPreviewLayer {
+        layer as! AVCaptureVideoPreviewLayer
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        videoPreviewLayer.videoGravity = .resizeAspectFill
+        videoPreviewLayer.backgroundColor = UIColor.black.cgColor
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+private struct ReceiptCameraPreviewView: UIViewRepresentable {
     @Binding var isFlashOn: Bool
     @Binding var hasFlashHardware: Bool
     let captureTrigger: Int
     let isActive: Bool
-    let onPhotoCaptured: (Result<UIImage, Error>) -> Void
+    let onCameraUnavailable: @MainActor @Sendable () -> Void
+    let onPhotoCaptured: @MainActor @Sendable (Result<UIImage, Error>) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(lastTrigger: captureTrigger, onPhotoCaptured: onPhotoCaptured)
+        Coordinator(
+            lastTrigger: captureTrigger,
+            onCameraUnavailable: onCameraUnavailable,
+            onPhotoCaptured: onPhotoCaptured
+        )
     }
 
-    func makeUIViewController(context: Context) -> ReceiptCameraContainerViewController {
-        let controller = ReceiptCameraContainerViewController()
-        controller.onPhotoCaptured = { [weak coordinator = context.coordinator] result in
-            coordinator?.onPhotoCaptured(result)
+    func makeUIView(context: Context) -> CameraPreviewUIView {
+        let previewView = CameraPreviewUIView()
+        context.coordinator.attachPreviewView(previewView)
+        context.coordinator.startSetup { hasFlash in
+            hasFlashHardware = hasFlash
         }
-        return controller
+        return previewView
     }
 
-    func updateUIViewController(_ uiViewController: ReceiptCameraContainerViewController, context: Context) {
+    func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {
+        context.coordinator.onCameraUnavailable = onCameraUnavailable
         context.coordinator.onPhotoCaptured = onPhotoCaptured
-        uiViewController.setActive(isActive)
-        uiViewController.setFlashEnabled(isFlashOn)
 
-        DispatchQueue.main.async {
-            if hasFlashHardware != uiViewController.deviceHasFlash {
-                hasFlashHardware = uiViewController.deviceHasFlash
-            }
+        if context.coordinator.lastIsActive != isActive {
+            context.coordinator.lastIsActive = isActive
+            context.coordinator.setActive(isActive)
+        }
+
+        if context.coordinator.lastFlashOn != isFlashOn {
+            context.coordinator.lastFlashOn = isFlashOn
+            context.coordinator.setTorchEnabled(isFlashOn)
         }
 
         if context.coordinator.lastTrigger != captureTrigger {
             context.coordinator.lastTrigger = captureTrigger
-            uiViewController.capturePhoto(flashEnabled: isFlashOn)
+            context.coordinator.capturePhoto(flashEnabled: isFlashOn)
         }
     }
 
-    static func dismantleUIViewController(_ uiViewController: ReceiptCameraContainerViewController, coordinator: Coordinator) {
-        uiViewController.stopSessionNow()
+    static func dismantleUIView(_ uiView: CameraPreviewUIView, coordinator: Coordinator) {
+        coordinator.stopAndCleanup()
     }
 
+    @MainActor
     final class Coordinator {
         var lastTrigger: Int
-        var onPhotoCaptured: (Result<UIImage, Error>) -> Void
+        var lastIsActive: Bool = true
+        var lastFlashOn: Bool = false
+        var onCameraUnavailable: @MainActor @Sendable () -> Void
+        var onPhotoCaptured: @MainActor @Sendable (Result<UIImage, Error>) -> Void
 
-        init(lastTrigger: Int, onPhotoCaptured: @escaping (Result<UIImage, Error>) -> Void) {
+        private let worker = CameraSessionWorker()
+
+        init(
+            lastTrigger: Int,
+            onCameraUnavailable: @escaping @MainActor @Sendable () -> Void,
+            onPhotoCaptured: @escaping @MainActor @Sendable (Result<UIImage, Error>) -> Void
+        ) {
             self.lastTrigger = lastTrigger
+            self.onCameraUnavailable = onCameraUnavailable
             self.onPhotoCaptured = onPhotoCaptured
+        }
+
+        func attachPreviewView(_ previewView: CameraPreviewUIView) {
+            previewView.videoPreviewLayer.videoGravity = .resizeAspectFill
+            previewView.videoPreviewLayer.session = worker.session
+        }
+
+        func startSetup(onFlashReady: @escaping @MainActor @Sendable (Bool) -> Void) {
+            worker.configureAndStart(
+                onConfigured: { hasFlash in
+                    Task { @MainActor in
+                        onFlashReady(hasFlash)
+                    }
+                },
+                onUnavailable: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        self?.onCameraUnavailable()
+                    }
+                }
+            )
+        }
+
+        func setActive(_ active: Bool) {
+            worker.setActive(active)
+        }
+
+        func setTorchEnabled(_ enabled: Bool) {
+            worker.setTorchEnabled(enabled)
+        }
+
+        func capturePhoto(flashEnabled: Bool) {
+            worker.capturePhoto(flashEnabled: flashEnabled) { [weak self] result in
+                Task { @MainActor [weak self] in
+                    self?.onPhotoCaptured(result)
+                }
+            }
+        }
+
+        func stopAndCleanup() {
+            worker.stopAndCleanup()
+        }
+    }
+
+    private final class CameraSessionWorker: @unchecked Sendable {
+        let session = AVCaptureSession()
+        private let photoOutput = AVCapturePhotoOutput()
+        private let sessionQueue = DispatchQueue(label: "com.kosflow.receipt.camera")
+        private var videoDevice: AVCaptureDevice?
+        private var isConfigured = false
+        private var inFlightDelegates: [Int64: PhotoCaptureDelegate] = [:]
+
+        deinit {
+            let captureSession = session
+            sessionQueue.async {
+                if captureSession.isRunning {
+                    captureSession.stopRunning()
+                }
+            }
+        }
+
+        func configureAndStart(
+            onConfigured: @escaping @Sendable (Bool) -> Void,
+            onUnavailable: @escaping @Sendable () -> Void
+        ) {
+            sessionQueue.async {
+                if !self.isConfigured {
+                    let device =
+                        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+                        ?? AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back)
+                        ?? AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back)
+                        ?? AVCaptureDevice.default(for: .video)
+
+                    guard let device,
+                          let input = try? AVCaptureDeviceInput(device: device),
+                          self.session.canAddInput(input)
+                    else {
+                        onUnavailable()
+                        return
+                    }
+
+                    self.videoDevice = device
+                    self.session.beginConfiguration()
+                    if self.session.canSetSessionPreset(.photo) {
+                        self.session.sessionPreset = .photo
+                    } else if self.session.canSetSessionPreset(.high) {
+                        self.session.sessionPreset = .high
+                    }
+                    self.session.addInput(input)
+
+                    if self.session.canAddOutput(self.photoOutput) {
+                        self.session.addOutput(self.photoOutput)
+                    }
+                    self.session.commitConfiguration()
+                    self.isConfigured = true
+
+                    let hasFlash = device.hasFlash || device.hasTorch
+                    onConfigured(hasFlash)
+                }
+
+                if self.isConfigured && !self.session.isRunning {
+                    self.session.startRunning()
+                }
+            }
+        }
+
+        func setActive(_ active: Bool) {
+            sessionQueue.async {
+                guard self.isConfigured else { return }
+                if active {
+                    if !self.session.isRunning {
+                        self.session.startRunning()
+                    }
+                } else {
+                    self.applyTorch(false)
+                    if self.session.isRunning {
+                        self.session.stopRunning()
+                    }
+                }
+            }
+        }
+
+        func setTorchEnabled(_ enabled: Bool) {
+            sessionQueue.async {
+                self.applyTorch(enabled)
+            }
+        }
+
+        private func applyTorch(_ enabled: Bool) {
+            guard let device = videoDevice, device.hasTorch else { return }
+            let desiredMode: AVCaptureDevice.TorchMode = enabled ? .on : .off
+            guard device.torchMode != desiredMode else { return }
+            do {
+                try device.lockForConfiguration()
+                device.torchMode = desiredMode
+                device.unlockForConfiguration()
+            } catch {
+                // Ignore torch configuration errors gracefully
+            }
+        }
+
+        func capturePhoto(
+            flashEnabled: Bool,
+            completion: @escaping @Sendable (Result<UIImage, Error>) -> Void
+        ) {
+            sessionQueue.async {
+                guard self.isConfigured else {
+                    completion(.failure(ReceiptCaptureError.cameraNotReady))
+                    return
+                }
+
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                }
+
+                guard self.photoOutput.connection(with: .video) != nil else {
+                    completion(.failure(ReceiptCaptureError.cameraNotReady))
+                    return
+                }
+
+                let settings = AVCapturePhotoSettings()
+                if self.photoOutput.supportedFlashModes.contains(.on),
+                   self.photoOutput.supportedFlashModes.contains(.off) {
+                    settings.flashMode = flashEnabled ? .on : .off
+                }
+
+                let uniqueID = settings.uniqueID
+                let captureDelegate = PhotoCaptureDelegate { [weak self] result in
+                    self?.sessionQueue.async {
+                        self?.inFlightDelegates.removeValue(forKey: uniqueID)
+                    }
+                    completion(result)
+                }
+                self.inFlightDelegates[uniqueID] = captureDelegate
+                self.photoOutput.capturePhoto(with: settings, delegate: captureDelegate)
+            }
+        }
+
+        func stopAndCleanup() {
+            sessionQueue.async {
+                self.inFlightDelegates.removeAll()
+                self.applyTorch(false)
+                if self.session.isRunning {
+                    self.session.stopRunning()
+                }
+            }
+        }
+    }
+
+    private final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
+        private let completion: @Sendable (Result<UIImage, Error>) -> Void
+
+        init(completion: @escaping @Sendable (Result<UIImage, Error>) -> Void) {
+            self.completion = completion
+        }
+
+        nonisolated func photoOutput(
+            _ output: AVCapturePhotoOutput,
+            didFinishProcessingPhoto photo: AVCapturePhoto,
+            error: Error?
+        ) {
+            if let error {
+                completion(.failure(error))
+                return
+            }
+
+            guard let data = photo.fileDataRepresentation(),
+                  let image = UIImage(data: data)
+            else {
+                completion(.failure(ReceiptCaptureError.emptyImageData))
+                return
+            }
+
+            completion(.success(image))
         }
     }
 }
 
 private enum ReceiptCaptureError: LocalizedError {
     case emptyImageData
+    case cameraNotReady
 
     var errorDescription: String? {
-        "Data foto struk kosong."
-    }
-}
-
-private final class ReceiptCameraContainerViewController: UIViewController {
-    var onPhotoCaptured: ((Result<UIImage, Error>) -> Void)?
-
-    private let session = AVCaptureSession()
-    private let photoOutput = AVCapturePhotoOutput()
-    private let sessionQueue = DispatchQueue(label: "com.kosflow.receipt.camera")
-    private var previewLayer: AVCaptureVideoPreviewLayer?
-    private var videoDevice: AVCaptureDevice?
-    private var isConfigured = false
-
-    var deviceHasFlash: Bool {
-        (videoDevice?.hasFlash ?? false) || (videoDevice?.hasTorch ?? false)
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .black
-        configureCaptureSession()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        previewLayer?.frame = view.bounds
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        startSession()
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        setFlashEnabled(false)
-        stopSessionNow()
-    }
-
-    deinit {
-        let captureSession = session
-        sessionQueue.async {
-            if captureSession.isRunning {
-                captureSession.stopRunning()
-            }
-        }
-    }
-
-    func setActive(_ active: Bool) {
-        if active {
-            startSession()
-        } else {
-            setFlashEnabled(false)
-            stopSessionNow()
-        }
-    }
-
-    func startSession() {
-        let captureSession = session
-        sessionQueue.async { [weak self] in
-            guard self != nil else { return }
-            if !captureSession.isRunning {
-                captureSession.startRunning()
-            }
-        }
-    }
-
-    func stopSessionNow() {
-        let captureSession = session
-        sessionQueue.async {
-            if captureSession.isRunning {
-                captureSession.stopRunning()
-            }
-        }
-    }
-
-    func setFlashEnabled(_ enabled: Bool) {
-        guard let device = videoDevice, device.hasTorch else { return }
-        do {
-            try device.lockForConfiguration()
-            device.torchMode = enabled ? .on : .off
-            device.unlockForConfiguration()
-        } catch {
-            // Ignore torch failure gracefully
-        }
-    }
-
-    func capturePhoto(flashEnabled: Bool) {
-        let settings = AVCapturePhotoSettings()
-        if photoOutput.supportedFlashModes.contains(.on),
-           photoOutput.supportedFlashModes.contains(.off) {
-            settings.flashMode = flashEnabled ? .on : .off
-        }
-        photoOutput.capturePhoto(with: settings, delegate: self)
-    }
-
-    private func configureCaptureSession() {
-        guard !isConfigured,
-              let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-                ?? AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input)
-        else {
-            return
-        }
-
-        videoDevice = device
-        session.beginConfiguration()
-        session.sessionPreset = .photo
-        session.addInput(input)
-
-        if session.canAddOutput(photoOutput) {
-            session.addOutput(photoOutput)
-        }
-        session.commitConfiguration()
-
-        let preview = AVCaptureVideoPreviewLayer(session: session)
-        preview.videoGravity = .resizeAspectFill
-        preview.frame = view.bounds
-        view.layer.addSublayer(preview)
-        previewLayer = preview
-        isConfigured = true
-    }
-}
-
-extension ReceiptCameraContainerViewController: AVCapturePhotoCaptureDelegate {
-    nonisolated func photoOutput(
-        _ output: AVCapturePhotoOutput,
-        didFinishProcessingPhoto photo: AVCapturePhoto,
-        error: Error?
-    ) {
-        if let error {
-            Task { @MainActor [weak self] in
-                self?.onPhotoCaptured?(.failure(error))
-            }
-            return
-        }
-
-        guard let data = photo.fileDataRepresentation(),
-              let image = UIImage(data: data)
-        else {
-            Task { @MainActor [weak self] in
-                self?.onPhotoCaptured?(.failure(ReceiptCaptureError.emptyImageData))
-            }
-            return
-        }
-
-        Task { @MainActor [weak self] in
-            self?.onPhotoCaptured?(.success(image))
+        switch self {
+        case .emptyImageData:
+            return "Data foto struk kosong."
+        case .cameraNotReady:
+            return "Kamera belum siap. Tunggu sebentar lalu coba lagi."
         }
     }
 }

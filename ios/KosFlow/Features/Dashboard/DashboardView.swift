@@ -16,7 +16,6 @@ struct DashboardView: View {
     @State private var showShareWASheet = false
     @State private var showBudgetLimitSheet = false
     @State private var showPendingSheet = false
-    @State private var showQuickScanExpenseSheet = false
     @State private var showActiveDebtsSheet = false
     @State private var billToPay: RecurringBillDTO?
     @State private var selectedPersonalTx: TransactionDTO?
@@ -161,16 +160,6 @@ struct DashboardView: View {
             }) {
                 PendingNotificationsSheet(viewModel: viewModel)
             }
-            .fullScreenCover(isPresented: $showQuickScanExpenseSheet, onDismiss: {
-                Task { await viewModel.load() }
-            }) {
-                QuickScanExpenseSheet(
-                    wallets: viewModel.wallets,
-                    initialCategories: viewModel.budgetsSummary?.categories ?? []
-                ) {
-                    Task { await viewModel.load() }
-                }
-            }
             .sheet(isPresented: $showActiveDebtsSheet, onDismiss: {
                 Task { await viewModel.load() }
             }) {
@@ -234,21 +223,12 @@ struct DashboardView: View {
 
             Spacer(minLength: 8)
 
-            HStack(spacing: 10) {
-                KosFlowCircleIconButton(
-                    systemImage: "doc.viewfinder",
-                    accessibilityLabel: "Scan struk pengeluaran"
-                ) {
-                    showQuickScanExpenseSheet = true
-                }
-
-                KosFlowCircleIconButton(
-                    systemImage: "bell.fill",
-                    accessibilityLabel: "Notifikasi pelunasan pending",
-                    badgeCount: viewModel.totalPendingCount
-                ) {
-                    showPendingSheet = true
-                }
+            KosFlowCircleIconButton(
+                systemImage: "bell.fill",
+                accessibilityLabel: "Notifikasi pelunasan pending",
+                badgeCount: viewModel.totalPendingCount
+            ) {
+                showPendingSheet = true
             }
         }
     }

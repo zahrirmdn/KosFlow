@@ -32,6 +32,7 @@ struct QuickScanExpenseSheet: View {
     @State private var isCapturingPhoto = false
     @State private var isShutterPressed = false
 
+    @State private var loadedWallets: [WalletDTO] = []
     @State private var loadedCategories: [CategoryBudgetBreakdownDTO] = []
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedImage: UIImage?
@@ -60,7 +61,8 @@ struct QuickScanExpenseSheet: View {
     }
 
     private var activeWallets: [WalletDTO] {
-        wallets.filter { !$0.isArchived }
+        let source = loadedWallets.isEmpty ? wallets : loadedWallets
+        return source.filter { !$0.isArchived }
     }
 
     private var resolvedCategories: [CategoryBudgetBreakdownDTO] {
@@ -116,6 +118,16 @@ struct QuickScanExpenseSheet: View {
         }
         .task {
             await resolveCameraAvailability()
+            if wallets.isEmpty {
+                if let fetchedWallets = try? await APIClient.shared.fetchWallets() {
+                    loadedWallets = fetchedWallets
+                    if selectedWalletId.isEmpty {
+                        selectedWalletId = activeWallets.first(where: { $0.isDefault })?.id
+                            ?? activeWallets.first?.id
+                            ?? ""
+                    }
+                }
+            }
             if initialCategories.isEmpty {
                 if let summary = try? await APIClient.shared.fetchBudgets() {
                     loadedCategories = summary.categories

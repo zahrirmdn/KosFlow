@@ -68,6 +68,9 @@ struct MainTabView: View {
     let session: SessionViewModel
     @Binding var pendingJoinInviteCode: String?
     @State private var selectedTab: KosFlowTab = .home
+    @State private var showQuickScanSheet = false
+    @State private var scanWallets: [WalletDTO] = []
+    @State private var scanCategories: [CategoryBudgetBreakdownDTO] = []
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -88,12 +91,28 @@ struct MainTabView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            FloatingPillTabBar(selectedTab: $selectedTab)
-                .padding(.horizontal, KosFlowMetrics.screenPadding)
-                .padding(.bottom, 12)
+            FloatingPillTabBar(selectedTab: $selectedTab) {
+                showQuickScanSheet = true
+            }
+            .padding(.horizontal, KosFlowMetrics.screenPadding)
+            .padding(.bottom, 12)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .tint(KosFlowColors.accentPrimary)
+        .task {
+            await preloadScanContext()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .kosFlowTransactionsDidChange)) { _ in
+            Task { await preloadScanContext() }
+        }
+        .fullScreenCover(isPresented: $showQuickScanSheet) {
+            QuickScanExpenseSheet(
+                wallets: scanWallets,
+                initialCategories: scanCategories
+            ) {
+                Task { await preloadScanContext() }
+            }
+        }
         .onAppear {
             if pendingJoinInviteCode != nil {
                 selectedTab = .groups
@@ -103,6 +122,17 @@ struct MainTabView: View {
             if newValue != nil {
                 selectedTab = .groups
             }
+        }
+    }
+
+    private func preloadScanContext() async {
+        async let walletsTask = APIClient.shared.fetchWallets()
+        async let budgetsTask = APIClient.shared.fetchBudgets()
+        if let fetchedWallets = try? await walletsTask {
+            scanWallets = fetchedWallets
+        }
+        if let fetchedBudgets = try? await budgetsTask {
+            scanCategories = fetchedBudgets.categories
         }
     }
 }

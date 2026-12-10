@@ -89,7 +89,7 @@ enum KosFlowMetrics {
     static let sectionSpacing: CGFloat = 20
     static let cardRadius: CGFloat = 24
     static let insetRadius: CGFloat = 16
-    static let dockBottomClearance: CGFloat = 96
+    static let dockBottomClearance: CGFloat = 104
 }
 
 // ============================================================================
@@ -240,43 +240,21 @@ enum KosFlowTab: String, CaseIterable, Identifiable {
 }
 
 struct FloatingPillTabBar: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var selectedTab: KosFlowTab
+    var onScanTap: () -> Void = {}
     @Namespace private var tabNamespace
+    @State private var isScanPressed = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(KosFlowTab.allCases) { tab in
-                let isSelected = selectedTab == tab
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                        selectedTab = tab
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.iconName)
-                            .font(.system(size: 16, weight: .semibold))
-                        if isSelected {
-                            Text(tab.rawValue)
-                                .font(.system(size: 13, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                    }
-                    .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.55))
-                    .padding(.horizontal, isSelected ? 16 : 12)
-                    .padding(.vertical, 12)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(Color.white.opacity(0.18))
-                                .matchedGeometryEffect(id: "ACTIVE_TAB_PILL", in: tabNamespace)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-            }
+        HStack(spacing: 2) {
+            tabSlot(.home)
+            tabSlot(.wallets)
+            centerSpotlightSlot
+            tabSlot(.groups)
+            tabSlot(.profile)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
         .background(
             Capsule()
@@ -287,8 +265,97 @@ struct FloatingPillTabBar: View {
                         endPoint: .bottom
                     )
                 )
-                .shadow(color: Color.black.opacity(0.24), radius: 18, x: 0, y: 8)
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            colorScheme == .dark ? Color.white.opacity(0.10) : Color.clear,
+                            lineWidth: 1
+                        )
+                )
+                .shadow(
+                    color: colorScheme == .light ? Color.black.opacity(0.22) : .clear,
+                    radius: 18,
+                    x: 0,
+                    y: 8
+                )
         )
+    }
+
+    private func tabSlot(_ tab: KosFlowTab) -> some View {
+        let isSelected = selectedTab == tab
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                selectedTab = tab
+            }
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: tab.iconName)
+                    .font(.system(size: 19, weight: .semibold))
+                Text(tab.rawValue)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.55))
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.white.opacity(0.16))
+                        .padding(.horizontal, 2)
+                        .matchedGeometryEffect(id: "ACTIVE_TAB_PILL", in: tabNamespace)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var centerSpotlightSlot: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .overlay(alignment: .center) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.2, dampingFraction: 0.72)) {
+                        isScanPressed = true
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.76)) {
+                            isScanPressed = false
+                        }
+                    }
+                    onScanTap()
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(KosFlowColors.accentPrimary)
+                            .frame(width: 58, height: 58)
+
+                        Image(systemName: "viewfinder")
+                            .font(.system(size: 25, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                    }
+                    .overlay(
+                        Circle()
+                            .stroke(KosFlowColors.bgCanvas, lineWidth: 3)
+                    )
+                    .shadow(
+                        color: Color(hex: 0x0A84FF).opacity(0.30),
+                        radius: 12,
+                        x: 0,
+                        y: 6
+                    )
+                    .scaleEffect(isScanPressed ? 0.92 : 1.0)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .offset(y: -14)
+                .accessibilityLabel("Scan struk pengeluaran")
+            }
     }
 }
 

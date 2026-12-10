@@ -257,7 +257,8 @@ struct CreateTransactionSheet: View {
     private var isFormValid: Bool {
         let validAmount = (Int64(amountText) ?? 0) > 0
         let validSource = !selectedWalletId.isEmpty
-        return validAmount && validSource
+        let validCategory = availableCategories.isEmpty || selectedCategoryName != nil
+        return validAmount && validSource && validCategory
     }
 
     var body: some View {
@@ -297,9 +298,22 @@ struct CreateTransactionSheet: View {
             // Kategori card (expense & income)
             if !availableCategories.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Kategori")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textSecondary)
+                    HStack {
+                        Text("Kategori")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+
+                        Spacer()
+
+                        if selectedCategoryName == nil {
+                            Text("Wajib pilih")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.semanticWarning)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(KosFlowColors.semanticWarning.opacity(0.12)))
+                        }
+                    }
 
                     LazyVGrid(
                         columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
@@ -310,13 +324,8 @@ struct CreateTransactionSheet: View {
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                    if isSelected {
-                                        selectedCategoryId = nil
-                                        selectedCategoryName = nil
-                                    } else {
-                                        selectedCategoryId = category.categoryId
-                                        selectedCategoryName = category.name
-                                    }
+                                    selectedCategoryId = category.categoryId
+                                    selectedCategoryName = category.name
                                 }
                             } label: {
                                 VStack(spacing: 6) {
@@ -521,6 +530,16 @@ struct CreateTransactionSheet: View {
                     ?? ""
             }
         }
+        .task {
+            if viewModel.categories.isEmpty || viewModel.wallets.isEmpty {
+                await viewModel.load()
+                if selectedWalletId.isEmpty {
+                    selectedWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
+                        ?? viewModel.wallets.first?.id
+                        ?? ""
+                }
+            }
+        }
     }
 
     private func formattedDateLabel(_ date: Date) -> String {
@@ -538,9 +557,14 @@ struct CreateTransactionSheet: View {
     }
 
     private func save() async {
-        guard let amountIdr = Int64(amountText), amountIdr > 0, !selectedWalletId.isEmpty else {
+        guard let amountIdr = Int64(amountText),
+              amountIdr > 0,
+              !selectedWalletId.isEmpty,
+              availableCategories.isEmpty || selectedCategoryName != nil else {
             return
         }
+        let resolvedCategoryId = selectedCategoryId
+            ?? availableCategories.first(where: { $0.name == selectedCategoryName })?.categoryId
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalNote: String?
         if !trimmedNote.isEmpty {
@@ -556,7 +580,7 @@ struct CreateTransactionSheet: View {
             type: selectedType,
             walletId: selectedWalletId,
             toWalletId: nil,
-            categoryId: selectedCategoryId,
+            categoryId: resolvedCategoryId,
             amountIdr: amountIdr,
             note: finalNote,
             occurredAt: occurredAt

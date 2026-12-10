@@ -421,8 +421,11 @@ struct WalletBrandLogoView: View {
     let brand: WalletBrand
     var size: CGFloat = 32
     var onCardSurface: Bool = false
+    var fixedSlotWidth: CGFloat? = nil
 
     var body: some View {
+        let slotWidth = fixedSlotWidth ?? (onCardSurface ? (brand.code == "linkaja" ? size : size * 1.56) : size * 1.48)
+
         if let uiImage = UIImage(named: brand.assetImageName) {
             let isSquareMark = brand.code == "linkaja"
             let targetWidth = isSquareMark ? size : size * 1.56
@@ -435,32 +438,18 @@ struct WalletBrandLogoView: View {
                     .frame(width: targetWidth, height: size * 0.86)
                     .clipShape(RoundedRectangle(cornerRadius: isSquareMark ? size * 0.24 : 0, style: .continuous))
             } else {
-                // In pickers/lists: tinted with the brand's own harmonious card gradient instead of plain white
+                // Transparent rendering on picker/list surfaces inside a uniform-width slot
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFit()
-                    .padding(.horizontal, isSquareMark ? size * 0.14 : size * 0.18)
-                    .padding(.vertical, size * 0.14)
-                    .frame(width: targetWidth, height: size)
-                    .background(
-                        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: brand.gradientColors,
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                            .stroke(Color(hex: brand.accentHex).opacity(0.22), lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+                    .frame(maxWidth: min(targetWidth, slotWidth), maxHeight: size * 0.84)
+                    .clipShape(RoundedRectangle(cornerRadius: isSquareMark ? size * 0.22 : 0, style: .continuous))
+                    .frame(width: slotWidth, height: size, alignment: .center)
             }
         } else {
             vectorEmblem
                 .frame(width: size, height: size)
+                .frame(width: onCardSurface ? size : slotWidth, height: size, alignment: .center)
         }
     }
 

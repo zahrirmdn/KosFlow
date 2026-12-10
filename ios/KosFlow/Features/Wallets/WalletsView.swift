@@ -905,7 +905,7 @@ private struct InstitutionBrandPickerSheet: View {
 
                     if index < filteredBrands.count - 1 {
                         KosFlowFieldDivider()
-                            .padding(.leading, 50)
+                            .padding(.leading, 68)
                     }
                 }
             }

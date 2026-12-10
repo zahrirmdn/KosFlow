@@ -24,6 +24,62 @@ struct DashboardView: View {
         session.userName.split(separator: " ").first.map(String.init) ?? session.userName
     }
 
+    private var formattedPeriodSubtitle: String {
+        guard let rawMonth = viewModel.summary?.periodMonth else {
+            return "Ringkasan Keuangan"
+        }
+
+        let parts = rawMonth.split(separator: "-")
+        guard parts.count == 2,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              (1...12).contains(month) else {
+            return rawMonth
+        }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "id_ID")
+        calendar.timeZone = TimeZone(identifier: "Asia/Jakarta") ?? .current
+
+        guard let startMonthDate = calendar.date(from: DateComponents(year: year, month: month, day: 1)) else {
+            return rawMonth
+        }
+
+        let payday = min(max(session.paydayDay, 1), 28)
+        if payday == 1 {
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.locale = Locale(identifier: "id_ID")
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "MMMM yyyy"
+            return formatter.string(from: startMonthDate)
+        }
+
+        let startRangeDays = calendar.range(of: .day, in: .month, for: startMonthDate)?.count ?? 30
+        let startDay = min(payday, startRangeDays)
+        guard let cycleStart = calendar.date(from: DateComponents(year: year, month: month, day: startDay)),
+              let nextMonthBase = calendar.date(byAdding: .month, value: 1, to: startMonthDate) else {
+            return rawMonth
+        }
+
+        let nextComps = calendar.dateComponents([.year, .month], from: nextMonthBase)
+        let nextRangeDays = calendar.range(of: .day, in: .month, for: nextMonthBase)?.count ?? 30
+        let nextPayday = min(payday, nextRangeDays)
+        guard let nextCycleStart = calendar.date(
+            from: DateComponents(year: nextComps.year, month: nextComps.month, day: nextPayday)
+        ),
+              let cycleEnd = calendar.date(byAdding: .day, value: -1, to: nextCycleStart) else {
+            return rawMonth
+        }
+
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "id_ID")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "d MMM"
+        return "\(formatter.string(from: cycleStart)) - \(formatter.string(from: cycleEnd))"
+    }
+
     private var monthlyActualExpense: Int64 {
         if let budgets = viewModel.budgetsSummary, budgets.totalExpectedExpenseIdr > 0 {
             return budgets.totalActualExpenseIdr
@@ -190,7 +246,7 @@ struct DashboardView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(KosFlowColors.textPrimary)
                             .lineLimit(1)
-                        Text(viewModel.summary?.periodMonth ?? "Ringkasan Keuangan")
+                        Text(formattedPeriodSubtitle)
                             .font(.system(size: 12, weight: .regular))
                             .foregroundStyle(KosFlowColors.textSecondary)
                             .lineLimit(1)

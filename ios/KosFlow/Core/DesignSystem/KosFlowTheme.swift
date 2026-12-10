@@ -140,10 +140,14 @@ enum RupiahFormatter {
         return f
     }()
 
+    static func decimalString(from amountIdr: Int64) -> String {
+        let absVal = abs(amountIdr)
+        return formatter.string(from: NSNumber(value: absVal)) ?? "\(absVal)"
+    }
+
     static func string(from amountIdr: Int64, hidden: Bool = false) -> String {
         if hidden { return "Rp ••••••" }
-        let absVal = abs(amountIdr)
-        let formatted = formatter.string(from: NSNumber(value: absVal)) ?? "\(absVal)"
+        let formatted = decimalString(from: amountIdr)
         return amountIdr < 0 ? "-Rp\(formatted)" : "Rp\(formatted)"
     }
 
@@ -1354,6 +1358,29 @@ struct KosFlowHeroAmountCard: View {
         ("+100rb", 100_000),
     ]
 
+    private var formattedAmountBinding: Binding<String> {
+        Binding(
+            get: {
+                let digits = amountText.filter(\.isNumber)
+                guard !digits.isEmpty else { return "" }
+                if let value = Int64(digits) {
+                    return RupiahFormatter.decimalString(from: value)
+                }
+                return digits
+            },
+            set: { newValue in
+                let digitsOnly = String(newValue.filter(\.isNumber).prefix(12))
+                if digitsOnly.isEmpty {
+                    amountText = ""
+                } else if let value = Int64(digitsOnly) {
+                    amountText = String(value)
+                } else {
+                    amountText = digitsOnly
+                }
+            }
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(label)
@@ -1365,17 +1392,11 @@ struct KosFlowHeroAmountCard: View {
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(KosFlowColors.textSecondary)
 
-                TextField("0", text: $amountText)
+                TextField("0", text: formattedAmountBinding)
                     .keyboardType(.numberPad)
                     .font(.system(size: 32, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(KosFlowColors.textPrimary)
-                    .onChange(of: amountText) { _, newValue in
-                        let digitsOnly = newValue.filter(\.isNumber)
-                        if digitsOnly != newValue {
-                            amountText = digitsOnly
-                        }
-                    }
 
                 if !amountText.isEmpty {
                     Button {

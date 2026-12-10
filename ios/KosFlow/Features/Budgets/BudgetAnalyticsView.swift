@@ -48,7 +48,7 @@ struct BudgetAnalyticsView: View {
         }
         .background(KosFlowColors.bgCanvas.ignoresSafeArea())
         .navigationTitle("Perencanaan & Analitik")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(KosFlowColors.bgCanvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
@@ -156,25 +156,30 @@ struct BudgetAnalyticsView: View {
             : 0.0
 
         return VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
                     Text("Ringkasan Anggaran")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(KosFlowColors.textPrimary)
-                    Text("Berbasis porsi pengeluaran pribadi")
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.9)
+
+                    Spacer(minLength: 6)
+
+                    Text(statusUI.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(statusUI.foreground)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(statusUI.background)
+                        .clipShape(Capsule())
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
-                Spacer(minLength: 6)
-
-                Text(statusUI.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(statusUI.foreground)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(statusUI.background)
-                    .clipShape(Capsule())
+                Text("Berbasis porsi pengeluaran pribadi")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(KosFlowColors.textSecondary)
                     .lineLimit(1)
             }
 
@@ -281,7 +286,7 @@ struct BudgetAnalyticsView: View {
                     Text("Tabungan & Target")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(KosFlowColors.textPrimary)
-                    Text("Pantau akumulasi pos tabungan & target finansial")
+                    Text("Pantau akumulasi tabungan & target")
                         .font(.system(size: 12))
                         .foregroundStyle(KosFlowColors.textSecondary)
                         .lineLimit(1)

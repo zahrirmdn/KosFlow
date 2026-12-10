@@ -120,11 +120,18 @@ struct WalletsView: View {
                             ForEach(Array(dateGroup.items.enumerated()), id: \.element.id) { index, tx in
                                 let isFirst = index == 0
                                 let isLast = index == dateGroup.items.count - 1
-                                walletTransactionRowCard(
-                                    tx: tx,
+                                KosFlowTransactionCardRow(
+                                    transaction: tx,
+                                    isBalanceHidden: isBalanceHidden,
                                     isFirst: isFirst,
                                     isLast: isLast
-                                )
+                                ) {
+                                    if tx.type == .groupSplit {
+                                        selectedGroupSplitTx = tx
+                                    } else {
+                                        selectedPersonalTx = tx
+                                    }
+                                }
                                 .listRowInsets(EdgeInsets(top: 0, leading: KosFlowMetrics.screenPadding, bottom: isLast ? 8 : 0, trailing: KosFlowMetrics.screenPadding))
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
@@ -139,13 +146,16 @@ struct WalletsView: View {
                             }
                         }
                     }
+
+                    Color.clear
+                        .frame(height: KosFlowMetrics.dockBottomClearance)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: KosFlowMetrics.dockBottomClearance - 16)
-            }
             .background(KosFlowColors.bgCanvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
@@ -426,58 +436,6 @@ struct WalletsView: View {
                 }
             }
         }
-    }
-
-    private func walletTransactionRowCard(
-        tx: TransactionDTO,
-        isFirst: Bool,
-        isLast: Bool
-    ) -> some View {
-        let topRadius: CGFloat = isFirst ? 20 : 0
-        let bottomRadius: CGFloat = isLast ? 20 : 0
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: topRadius,
-            bottomLeadingRadius: bottomRadius,
-            bottomTrailingRadius: bottomRadius,
-            topTrailingRadius: topRadius,
-            style: .continuous
-        )
-
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            if tx.type == .groupSplit {
-                selectedGroupSplitTx = tx
-            } else {
-                selectedPersonalTx = tx
-            }
-        } label: {
-            VStack(spacing: 0) {
-                KosFlowTransactionRow(
-                    transaction: tx,
-                    isBalanceHidden: isBalanceHidden
-                )
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-                if !isLast {
-                    Rectangle()
-                        .fill(KosFlowColors.borderSubtle)
-                        .frame(height: 1)
-                        .padding(.leading, 68)
-                }
-            }
-            .background(
-                shape
-                    .fill(KosFlowColors.bgCard)
-                    .overlay(
-                        shape
-                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                    )
-            )
-            .clipShape(shape)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func syncSelectionIfNeeded() {

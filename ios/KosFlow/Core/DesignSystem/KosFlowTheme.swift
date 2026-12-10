@@ -968,6 +968,53 @@ struct KosFlowTransactionRow: View {
     }
 }
 
+struct KosFlowTransactionCardRow: View {
+    let transaction: TransactionDTO
+    let isBalanceHidden: Bool
+    var walletName: String? = nil
+    let isFirst: Bool
+    let isLast: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        let topRadius: CGFloat = isFirst ? 20 : 0
+        let bottomRadius: CGFloat = isLast ? 20 : 0
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: topRadius,
+            bottomLeadingRadius: bottomRadius,
+            bottomTrailingRadius: bottomRadius,
+            topTrailingRadius: topRadius,
+            style: .continuous
+        )
+
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onTap()
+        } label: {
+            VStack(spacing: 0) {
+                KosFlowTransactionRow(
+                    transaction: transaction,
+                    isBalanceHidden: isBalanceHidden,
+                    walletName: walletName
+                )
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                if !isLast {
+                    Rectangle()
+                        .fill(KosFlowColors.borderSubtle)
+                        .frame(height: 1)
+                        .padding(.leading, 68)
+                }
+            }
+            .background(shape.fill(KosFlowColors.bgCard))
+            .clipShape(shape)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 @MainActor
 struct TransactionDateGroup: Identifiable {
     let id: String

@@ -1348,6 +1348,119 @@ extension KosFlowSheetScaffold where FooterAccessory == EmptyView {
     }
 }
 
+private struct KosFlowFormattedNumberField: UIViewRepresentable {
+    @Binding var amountText: String
+
+    static func formatDigits(_ raw: String) -> String {
+        let digits = raw.filter(\.isNumber)
+        guard !digits.isEmpty else { return "" }
+        if let value = Int64(digits) {
+            return RupiahFormatter.decimalString(from: value)
+        }
+        return digits
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(amountText: $amountText)
+    }
+
+    func makeUIView(context: Context) -> UITextField {
+        let textField = UITextField()
+        textField.delegate = context.coordinator
+        textField.keyboardType = .numberPad
+        textField.font = UIFont.monospacedDigitSystemFont(ofSize: 32, weight: .bold)
+        textField.textColor = UIColor(KosFlowColors.textPrimary)
+        textField.tintColor = UIColor(KosFlowColors.accentPrimary)
+        textField.attributedPlaceholder = NSAttributedString(
+            string: "0",
+            attributes: [
+                .foregroundColor: UIColor(KosFlowColors.textTertiary),
+                .font: UIFont.monospacedDigitSystemFont(ofSize: 32, weight: .bold),
+            ]
+        )
+        textField.adjustsFontSizeToFitWidth = true
+        textField.minimumFontSize = 20
+        textField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        textField.text = Self.formatDigits(amountText)
+        return textField
+    }
+
+    func updateUIView(_ uiView: UITextField, context: Context) {
+        context.coordinator.amountText = $amountText
+        uiView.textColor = UIColor(KosFlowColors.textPrimary)
+        let desired = Self.formatDigits(amountText)
+        if uiView.text != desired {
+            uiView.text = desired
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var amountText: Binding<String>
+
+        init(amountText: Binding<String>) {
+            self.amountText = amountText
+        }
+
+        func textField(
+            _ textField: UITextField,
+            shouldChangeCharactersIn range: NSRange,
+            replacementString string: String
+        ) -> Bool {
+            let current = (textField.text ?? "") as NSString
+            var effectiveRange = range
+
+            // If user hits backspace directly on a grouping dot, delete the preceding digit cleanly
+            if string.isEmpty,
+               range.length == 1,
+               range.location < current.length,
+               current.substring(with: range) == ".",
+               range.location > 0 {
+                effectiveRange = NSRange(location: range.location - 1, length: 2)
+            }
+
+            let prefixBeforeEdit = current.substring(to: effectiveRange.location)
+            let digitsBeforeEdit = prefixBeforeEdit.filter(\.isNumber).count
+            let insertedDigits = string.filter(\.isNumber).count
+            let targetDigitOffset = digitsBeforeEdit + insertedDigits
+
+            let proposed = current.replacingCharacters(in: effectiveRange, with: string)
+            let rawDigits = String(proposed.filter(\.isNumber).prefix(12))
+
+            let normalizedDigits: String
+            if rawDigits.isEmpty {
+                normalizedDigits = ""
+            } else if let value = Int64(rawDigits) {
+                normalizedDigits = String(value)
+            } else {
+                normalizedDigits = rawDigits
+            }
+
+            let formatted = KosFlowFormattedNumberField.formatDigits(normalizedDigits)
+            textField.text = formatted
+            amountText.wrappedValue = normalizedDigits
+
+            // Position cursor after `targetDigitOffset` digits in formatted string
+            let clampedTargetDigits = min(targetDigitOffset, normalizedDigits.count)
+            var charOffset = 0
+            var digitsSeen = 0
+            for ch in formatted {
+                if digitsSeen >= clampedTargetDigits { break }
+                charOffset += 1
+                if ch.isNumber {
+                    digitsSeen += 1
+                }
+            }
+            if let cursorPos = textField.position(from: textField.beginningOfDocument, offset: charOffset) {
+                textField.selectedTextRange = textField.textRange(from: cursorPos, to: cursorPos)
+            }
+
+            return false
+        }
+    }
+}
+
 struct KosFlowHeroAmountCard: View {
     let label: String
     @Binding var amountText: String
@@ -1358,45 +1471,19 @@ struct KosFlowHeroAmountCard: View {
         ("+100rb", 100_000),
     ]
 
-    private var formattedAmountBinding: Binding<String> {
-        Binding(
-            get: {
-                let digits = amountText.filter(\.isNumber)
-                guard !digits.isEmpty else { return "" }
-                if let value = Int64(digits) {
-                    return RupiahFormatter.decimalString(from: value)
-                }
-                return digits
-            },
-            set: { newValue in
-                let digitsOnly = String(newValue.filter(\.isNumber).prefix(12))
-                if digitsOnly.isEmpty {
-                    amountText = ""
-                } else if let value = Int64(digitsOnly) {
-                    amountText = String(value)
-                } else {
-                    amountText = digitsOnly
-                }
-            }
-        )
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(label)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(KosFlowColors.textSecondary)
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 Text("Rp")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(KosFlowColors.textSecondary)
 
-                TextField("0", text: formattedAmountBinding)
-                    .keyboardType(.numberPad)
-                    .font(.system(size: 32, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(KosFlowColors.textPrimary)
+                KosFlowFormattedNumberField(amountText: $amountText)
+                    .frame(height: 40)
 
                 if !amountText.isEmpty {
                     Button {

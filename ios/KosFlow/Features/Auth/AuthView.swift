@@ -172,30 +172,14 @@ struct AuthView: View {
                                     showAppleComingSoon = true
                                 }
                             } label: {
-                                HStack(spacing: 8) {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "applelogo")
-                                            .font(.system(size: 16, weight: .semibold))
-                                        Text("Lanjutkan dengan Apple")
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.85)
-                                    }
-                                    .opacity(0.78)
-
-                                    Spacer(minLength: 8)
-
-                                    Text("Segera Hadir")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                HStack(spacing: 10) {
+                                    Image(systemName: "applelogo")
+                                        .font(.system(size: 16, weight: .semibold))
+                                    Text("Lanjutkan dengan Apple")
+                                        .font(.system(size: 16, weight: .semibold))
                                         .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .background(Capsule().fill(KosFlowColors.bgInset))
                                 }
                                 .foregroundStyle(KosFlowColors.textPrimary)
-                                .padding(.horizontal, 14)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 54)
                                 .background(
@@ -300,13 +284,13 @@ private struct AppleComingSoonOverlay: View {
                     ZStack {
                         Image(systemName: "seal.fill")
                             .font(.system(size: 84, weight: .regular))
-                            .foregroundStyle(Color(hex: 0x0A84FF).opacity(0.16))
+                            .foregroundStyle(KosFlowColors.bgInset)
                             .scaleEffect(sealScale)
                             .rotationEffect(.degrees(sealRotation))
 
                         Image(systemName: "applelogo")
                             .font(.system(size: 30, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.accentPrimary)
+                            .foregroundStyle(KosFlowColors.textPrimary)
                             .scaleEffect(sealScale)
                     }
                     .frame(width: 84, height: 84)

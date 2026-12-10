@@ -376,9 +376,58 @@ struct DashboardSummaryDTO: Codable, Sendable {
     let totalWalletBalanceIdr: Int64
     let monthlyIncomeIdr: Int64
     let monthlyExpenseIdr: Int64
+    let monthlyBudgetLimitIdr: Int64
+    let monthlyPersonalBurdenActualIdr: Int64
     let netCashflowIdr: Int64
     let totalReceivableIdr: Int64
     let totalPayableIdr: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case periodMonth
+        case totalWalletBalanceIdr
+        case monthlyIncomeIdr
+        case monthlyExpenseIdr
+        case monthlyBudgetLimitIdr
+        case monthlyPersonalBurdenActualIdr
+        case netCashflowIdr
+        case totalReceivableIdr
+        case totalPayableIdr
+    }
+
+    init(
+        periodMonth: String,
+        totalWalletBalanceIdr: Int64,
+        monthlyIncomeIdr: Int64,
+        monthlyExpenseIdr: Int64,
+        monthlyBudgetLimitIdr: Int64 = 0,
+        monthlyPersonalBurdenActualIdr: Int64 = 0,
+        netCashflowIdr: Int64,
+        totalReceivableIdr: Int64,
+        totalPayableIdr: Int64
+    ) {
+        self.periodMonth = periodMonth
+        self.totalWalletBalanceIdr = totalWalletBalanceIdr
+        self.monthlyIncomeIdr = monthlyIncomeIdr
+        self.monthlyExpenseIdr = monthlyExpenseIdr
+        self.monthlyBudgetLimitIdr = monthlyBudgetLimitIdr
+        self.monthlyPersonalBurdenActualIdr = monthlyPersonalBurdenActualIdr
+        self.netCashflowIdr = netCashflowIdr
+        self.totalReceivableIdr = totalReceivableIdr
+        self.totalPayableIdr = totalPayableIdr
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        periodMonth = try container.decode(String.self, forKey: .periodMonth)
+        totalWalletBalanceIdr = try container.decode(Int64.self, forKey: .totalWalletBalanceIdr)
+        monthlyIncomeIdr = try container.decode(Int64.self, forKey: .monthlyIncomeIdr)
+        monthlyExpenseIdr = try container.decode(Int64.self, forKey: .monthlyExpenseIdr)
+        monthlyBudgetLimitIdr = try container.decodeIfPresent(Int64.self, forKey: .monthlyBudgetLimitIdr) ?? 0
+        monthlyPersonalBurdenActualIdr = try container.decodeIfPresent(Int64.self, forKey: .monthlyPersonalBurdenActualIdr) ?? monthlyExpenseIdr
+        netCashflowIdr = try container.decode(Int64.self, forKey: .netCashflowIdr)
+        totalReceivableIdr = try container.decode(Int64.self, forKey: .totalReceivableIdr)
+        totalPayableIdr = try container.decode(Int64.self, forKey: .totalPayableIdr)
+    }
 }
 
 // MARK: - Groups
@@ -674,9 +723,46 @@ struct BudgetsSummaryResponse: Codable, Sendable {
     let totalExpectedExpenseIdr: Int64
     let totalActualExpenseIdr: Int64
     let totalRemainingExpenseIdr: Int64
+    let personalBurdenLimitIdr: Int64
+    let personalBurdenActualIdr: Int64
     let status: BudgetStatus
     let buckets: [BucketSummaryDTO]
     let categories: [CategoryBudgetBreakdownDTO]
+
+    enum CodingKeys: String, CodingKey {
+        case month
+        case rolloverBalanceIdr
+        case totalExpectedExpenseIdr
+        case totalActualExpenseIdr
+        case totalRemainingExpenseIdr
+        case personalBurdenLimitIdr
+        case personalBurdenActualIdr
+        case status
+        case buckets
+        case categories
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        month = try container.decode(String.self, forKey: .month)
+        rolloverBalanceIdr = try container.decode(Int64.self, forKey: .rolloverBalanceIdr)
+        totalExpectedExpenseIdr = try container.decode(Int64.self, forKey: .totalExpectedExpenseIdr)
+        totalActualExpenseIdr = try container.decode(Int64.self, forKey: .totalActualExpenseIdr)
+        totalRemainingExpenseIdr = try container.decode(Int64.self, forKey: .totalRemainingExpenseIdr)
+        status = try container.decode(BudgetStatus.self, forKey: .status)
+        buckets = try container.decode([BucketSummaryDTO].self, forKey: .buckets)
+        categories = try container.decode([CategoryBudgetBreakdownDTO].self, forKey: .categories)
+
+        let derivedBurdenLimit = buckets
+            .filter { $0.bucket == .expense || $0.bucket == .bill || $0.bucket == .debt }
+            .reduce(Int64(0)) { $0 + $1.expectedIdr }
+        let derivedBurdenActual = buckets
+            .filter { $0.bucket == .expense || $0.bucket == .bill || $0.bucket == .debt }
+            .reduce(Int64(0)) { $0 + $1.actualIdr }
+
+        personalBurdenLimitIdr = try container.decodeIfPresent(Int64.self, forKey: .personalBurdenLimitIdr) ?? derivedBurdenLimit
+        personalBurdenActualIdr = try container.decodeIfPresent(Int64.self, forKey: .personalBurdenActualIdr) ?? derivedBurdenActual
+    }
 }
 
 struct UpsertBudgetItemRequest: Codable, Sendable {

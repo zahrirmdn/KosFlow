@@ -16,8 +16,9 @@ final class BudgetAnalyticsViewModel {
         let analytics: MonthlyAnalyticsResponse?
     }
 
-    init(initialMonth: String? = nil) {
-        self.selectedMonth = initialMonth ?? Self.currentMonthKeyWib()
+    init(initialMonth: String? = nil, initialSummary: BudgetsSummaryResponse? = nil) {
+        self.selectedMonth = initialMonth ?? initialSummary?.month ?? Self.currentMonthKeyWib()
+        self.budgetsSummary = initialSummary
     }
 
     static func currentMonthKeyWib() -> String {
@@ -83,11 +84,17 @@ final class BudgetAnalyticsViewModel {
     func updateCategoryBudgets(items: [UpsertBudgetItemRequest]) async -> Bool {
         errorMessage = nil
         do {
-            budgetsSummary = try await APIClient.shared.updateBudgets(
+            let updatedSummary = try await APIClient.shared.updateBudgets(
                 month: selectedMonth,
                 items: items
             )
+            budgetsSummary = updatedSummary
             analytics = try await APIClient.shared.fetchMonthlyAnalytics(month: selectedMonth)
+            OfflineCacheStore.shared.save(
+                CachePayload(budgetsSummary: updatedSummary, analytics: analytics),
+                forKey: "budgets-\(selectedMonth)"
+            )
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             return true
         } catch {
             errorMessage = error.localizedDescription

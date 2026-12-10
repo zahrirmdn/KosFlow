@@ -686,8 +686,14 @@ struct EditCategoryBudgetSheet: View {
     @State private var amountText: String = ""
     @State private var isSaving: Bool = false
 
+    private var displayedCategories: [CategoryBudgetBreakdownDTO] {
+        let live = viewModel.budgetsSummary?.categories ?? []
+        return live.isEmpty ? categories : live
+    }
+
     private var selectedCategory: CategoryBudgetBreakdownDTO? {
-        categories.first(where: { $0.categoryId == selectedCategoryId }) ?? categories.first
+        displayedCategories.first(where: { $0.categoryId == selectedCategoryId })
+            ?? preferredInitialCategory(in: displayedCategories)
     }
 
     private var parsedAmount: Int64 {
@@ -705,73 +711,103 @@ struct EditCategoryBudgetSheet: View {
             isPrimaryDisabled: selectedCategory == nil,
             onPrimaryTap: { Task { await save() } }
         ) {
-            KosFlowHeroAmountCard(
-                label: "Target \(selectedCategory?.categoryName ?? "Kategori")",
-                amountText: $amountText
-            )
+            if viewModel.isLoading && displayedCategories.isEmpty {
+                KosFlowSkeletonCard(height: 120)
+                KosFlowSkeletonCard(height: 200)
+            } else {
+                KosFlowHeroAmountCard(
+                    label: "Target \(selectedCategory?.categoryName ?? "Kategori")",
+                    amountText: $amountText
+                )
 
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Pilih Kategori")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(KosFlowColors.textSecondary)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Pilih Kategori")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textSecondary)
 
-                LazyVGrid(
-                    columns: [GridItem(.flexible()), GridItem(.flexible())],
-                    spacing: 10
-                ) {
-                    ForEach(categories) { category in
-                        let isSelected = category.categoryId == selectedCategoryId
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            selectedCategoryId = category.categoryId
-                            amountText = category.expectedIdr > 0 ? String(category.expectedIdr) : ""
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: category.icon)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(category.categoryName)
-                                        .font(.system(size: 12, weight: .semibold))
+                    LazyVGrid(
+                        columns: [GridItem(.flexible()), GridItem(.flexible())],
+                        spacing: 10
+                    ) {
+                        ForEach(displayedCategories) { category in
+                            let isSelected = category.categoryId == selectedCategoryId
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                selectedCategoryId = category.categoryId
+                                amountText = category.expectedIdr > 0 ? String(category.expectedIdr) : ""
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: category.icon)
+                                        .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
-                                        .lineLimit(1)
-                                    Text(category.bucket.displayName)
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(isSelected ? Color.white.opacity(0.8) : KosFlowColors.textSecondary)
-                                        .lineLimit(1)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(category.categoryName)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
+                                            .lineLimit(1)
+                                        Text(category.bucket == .debt ? "Cicilan" : category.bucket.displayName)
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(isSelected ? Color.white.opacity(0.8) : KosFlowColors.textSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
-                                Spacer(minLength: 0)
+                                .padding(.horizontal, 10)
+                                .frame(height: 46)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .stroke(
+                                                    isSelected ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                )
                             }
-                            .padding(.horizontal, 10)
-                            .frame(height: 46)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(
-                                                isSelected ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
-                                                lineWidth: 1
-                                            )
-                                    )
-                            )
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+
+                    KosFlowFieldDivider()
+
+                    Text("Total batas beban bulanan di Beranda otomatis dihitung dari target pos Pengeluaran, Tagihan, dan Cicilan.")
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(KosFlowColors.textSecondary)
                 }
+                .kosFlowCard(radius: 20, padding: 16)
             }
-            .kosFlowCard(radius: 20, padding: 16)
         }
         .onAppear {
-            if let initialCategoryId,
-               let match = categories.first(where: { $0.categoryId == initialCategoryId }) {
-                selectedCategoryId = match.categoryId
-                amountText = match.expectedIdr > 0 ? String(match.expectedIdr) : ""
-            } else if let first = categories.first {
-                selectedCategoryId = first.categoryId
-                amountText = first.expectedIdr > 0 ? String(first.expectedIdr) : ""
+            syncInitialSelectionIfNeeded()
+        }
+        .task {
+            if displayedCategories.isEmpty {
+                await viewModel.load()
+                syncInitialSelectionIfNeeded()
             }
         }
+    }
+
+    private func preferredInitialCategory(
+        in list: [CategoryBudgetBreakdownDTO]
+    ) -> CategoryBudgetBreakdownDTO? {
+        if let initialCategoryId,
+           let match = list.first(where: { $0.categoryId == initialCategoryId }) {
+            return match
+        }
+        return list.first(where: {
+            $0.bucket == .expense || $0.bucket == .bill || $0.bucket == .debt
+        }) ?? list.first
+    }
+
+    private func syncInitialSelectionIfNeeded() {
+        guard selectedCategoryId.isEmpty,
+              let target = preferredInitialCategory(in: displayedCategories)
+        else { return }
+        selectedCategoryId = target.categoryId
+        amountText = target.expectedIdr > 0 ? String(target.expectedIdr) : ""
     }
 
     private func save() async {

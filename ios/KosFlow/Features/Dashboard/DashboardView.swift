@@ -9,12 +9,11 @@ struct DashboardView: View {
     @State private var txViewModel = TransactionsViewModel()
 
     @AppStorage("isBalanceHidden") private var isBalanceHidden = false
-    @AppStorage("monthlyBudgetLimitIdr") private var monthlyBudgetLimitIdr: Int = 2_000_000
 
     @State private var showCreateTxSheet = false
     @State private var showQuickSplitSheet = false
     @State private var showShareWASheet = false
-    @State private var showBudgetLimitSheet = false
+    @State private var editBudgetViewModel: BudgetAnalyticsViewModel?
     @State private var showPendingSheet = false
     @State private var showActiveDebtsSheet = false
     @State private var billToPay: RecurringBillDTO?
@@ -38,29 +37,30 @@ struct DashboardView: View {
     }
 
     private var monthlyActualExpense: Int64 {
-        if let budgets = viewModel.budgetsSummary, budgets.totalExpectedExpenseIdr > 0 {
-            return budgets.totalActualExpenseIdr
+        if let budgets = viewModel.budgetsSummary {
+            return budgets.personalBurdenActualIdr
         }
-        return viewModel.summary?.monthlyExpenseIdr ?? 0
+        return viewModel.summary?.monthlyPersonalBurdenActualIdr ?? 0
     }
 
     private var monthlyBudgetTarget: Int64 {
-        if let budgets = viewModel.budgetsSummary, budgets.totalExpectedExpenseIdr > 0 {
-            return budgets.totalExpectedExpenseIdr
+        if let budgets = viewModel.budgetsSummary {
+            return budgets.personalBurdenLimitIdr
         }
-        return Int64(max(monthlyBudgetLimitIdr, 1))
+        return viewModel.summary?.monthlyBudgetLimitIdr ?? 0
+    }
+
+    private var hasBudgetTarget: Bool {
+        monthlyBudgetTarget > 0
     }
 
     private var isBudgetOver: Bool {
-        if let budgets = viewModel.budgetsSummary, budgets.totalExpectedExpenseIdr > 0 {
-            return budgets.status == .overBudget
-        }
-        return monthlyActualExpense > Int64(monthlyBudgetLimitIdr)
+        hasBudgetTarget && monthlyActualExpense > monthlyBudgetTarget
     }
 
     private var budgetProgress: Double {
-        let limit = max(monthlyBudgetTarget, 1)
-        return Double(monthlyActualExpense) / Double(limit)
+        guard monthlyBudgetTarget > 0 else { return 0 }
+        return Double(monthlyActualExpense) / Double(monthlyBudgetTarget)
     }
 
     private var groupedTransactions: [TransactionDateGroup] {
@@ -152,8 +152,23 @@ struct DashboardView: View {
                     }
                 )
             }
-            .sheet(isPresented: $showBudgetLimitSheet) {
-                MonthlyBudgetLimitSheet(monthlyBudgetLimitIdr: $monthlyBudgetLimitIdr)
+            .sheet(
+                isPresented: Binding(
+                    get: { editBudgetViewModel != nil },
+                    set: { isPresented in
+                        if !isPresented { editBudgetViewModel = nil }
+                    }
+                ),
+                onDismiss: {
+                    Task { await viewModel.load() }
+                }
+            ) {
+                if let budgetVM = editBudgetViewModel {
+                    EditCategoryBudgetSheet(
+                        viewModel: budgetVM,
+                        categories: budgetVM.budgetsSummary?.categories ?? []
+                    )
+                }
             }
             .sheet(isPresented: $showPendingSheet, onDismiss: {
                 Task { await viewModel.load() }
@@ -384,16 +399,25 @@ struct DashboardView: View {
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(KosFlowColors.textPrimary)
                         Spacer()
-                        Text(isBudgetOver ? "Melebihi Batas" : "Sesuai Rencana")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(isBudgetOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(
-                                (isBudgetOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary)
-                                    .opacity(0.12)
-                            )
-                            .clipShape(Capsule())
+                        Text(
+                            !hasBudgetTarget
+                                ? "Target Belum Diatur"
+                                : (isBudgetOver ? "Melebihi Batas" : "Sesuai Rencana")
+                        )
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(
+                            !hasBudgetTarget
+                                ? KosFlowColors.textSecondary
+                                : (isBudgetOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary)
+                        )
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            !hasBudgetTarget
+                                ? KosFlowColors.bgInset
+                                : (isBudgetOver ? KosFlowColors.semanticDanger : KosFlowColors.accentPrimary).opacity(0.12)
+                        )
+                        .clipShape(Capsule())
                     }
 
                     StripedProgressBar(progress: budgetProgress)
@@ -411,10 +435,14 @@ struct DashboardView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(KosFlowColors.textPrimary)
 
-                            Text("/ \(RupiahFormatter.string(from: monthlyBudgetTarget, hidden: isBalanceHidden))")
-                                .font(.system(size: 14, weight: .regular))
-                                .monospacedDigit()
-                                .foregroundStyle(KosFlowColors.textSecondary)
+                            Text(
+                                hasBudgetTarget
+                                    ? "/ \(RupiahFormatter.string(from: monthlyBudgetTarget, hidden: isBalanceHidden))"
+                                    : "/ Belum diatur"
+                            )
+                            .font(.system(size: 14, weight: .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(KosFlowColors.textSecondary)
                         }
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -431,7 +459,10 @@ struct DashboardView: View {
             HStack {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    showBudgetLimitSheet = true
+                    editBudgetViewModel = BudgetAnalyticsViewModel(
+                        initialMonth: viewModel.summary?.periodMonth ?? viewModel.budgetsSummary?.month,
+                        initialSummary: viewModel.budgetsSummary
+                    )
                 } label: {
                     Text("Ubah Batas")
                         .font(.system(size: 13, weight: .medium))
@@ -668,79 +699,6 @@ struct DashboardView: View {
 }
 
 // MARK: - Supporting Sheets for Dashboard
-
-struct MonthlyBudgetLimitSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Binding var monthlyBudgetLimitIdr: Int
-
-    @State private var limitText: String = ""
-
-    private let presets: [Int64] = [1_500_000, 2_000_000, 3_000_000, 5_000_000]
-
-    private var parsedLimit: Int {
-        Int(limitText) ?? 0
-    }
-
-    var body: some View {
-        KosFlowSheetScaffold(
-            title: "Atur Batas Bulanan",
-            onClose: { dismiss() },
-            primaryTitle: "Simpan Batas Bulanan",
-            primaryStyle: .dark,
-            isPrimaryDisabled: parsedLimit <= 0,
-            onPrimaryTap: {
-                if parsedLimit > 0 {
-                    monthlyBudgetLimitIdr = parsedLimit
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    dismiss()
-                }
-            }
-        ) {
-            KosFlowHeroAmountCard(
-                label: "Batas Beban Pribadi Bulanan",
-                amountText: $limitText
-            )
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Pilih Nominal Cepat")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(presets, id: \.self) { preset in
-                        let isSelected = Int64(parsedLimit) == preset
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            limitText = String(preset)
-                        } label: {
-                            Text(RupiahFormatter.string(from: preset))
-                                .font(.system(size: 13, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                KosFlowFieldDivider()
-
-                Text("Hanya menghitung porsi pribadi Anda, tanpa terdistorsi oleh nominal talangan anggota kos.")
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(KosFlowColors.textSecondary)
-            }
-            .kosFlowCard(radius: 20, padding: 16)
-        }
-        .onAppear {
-            limitText = String(monthlyBudgetLimitIdr)
-        }
-    }
-}
 
 struct PendingNotificationsSheet: View {
     @Environment(\.dismiss) private var dismiss

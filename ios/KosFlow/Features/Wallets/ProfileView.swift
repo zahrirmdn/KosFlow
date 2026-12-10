@@ -5,10 +5,11 @@ struct ProfileView: View {
     let session: SessionViewModel
 
     @AppStorage("isBalanceHidden") private var isBalanceHidden = false
-    @AppStorage("monthlyBudgetLimitIdr") private var monthlyBudgetLimitIdr: Int = 2_000_000
     @AppStorage("kosflow_payment_account_info") private var savedPaymentAccountInfo: String = ""
     @AppStorage(BiometricLockManager.enabledStorageKey) private var isBiometricLockEnabled = false
 
+    @State private var budgetViewModel = BudgetAnalyticsViewModel()
+    @State private var personalBurdenLimitIdr: Int64? = nil
     @State private var showEditProfileSheet = false
     @State private var showChangePasswordSheet = false
     @State private var showPaymentAccountSheet = false
@@ -28,6 +29,23 @@ struct ProfileView: View {
 
     private var appVersionLabel: String {
         "KosFlow v2.0"
+    }
+
+    private var resolvedBudgetLimitIdr: Int64? {
+        if let budgets = budgetViewModel.budgetsSummary {
+            return budgets.personalBurdenLimitIdr
+        }
+        return personalBurdenLimitIdr
+    }
+
+    private var budgetLimitTrailingText: String {
+        guard let limit = resolvedBudgetLimitIdr else {
+            return "Memuat..."
+        }
+        if limit <= 0 {
+            return "Belum diatur"
+        }
+        return RupiahFormatter.string(from: limit, hidden: isBalanceHidden)
     }
 
     var body: some View {
@@ -52,12 +70,13 @@ struct ProfileView: View {
             .background(KosFlowColors.bgCanvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task {
-                if let me = try? await APIClient.shared.fetchMe() {
-                    session.applyUserProfile(me)
-                    if let serverInfo = me.paymentAccountInfo, !serverInfo.isEmpty {
-                        savedPaymentAccountInfo = serverInfo
-                    }
-                }
+                await refreshProfileData()
+            }
+            .onChange(of: session.paydayDay) { _, _ in
+                Task { await refreshProfileData() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .kosFlowTransactionsDidChange)) { _ in
+                Task { await refreshProfileData() }
             }
             .sheet(isPresented: $showEditProfileSheet) {
                 EditProfileSheet(session: session)
@@ -72,7 +91,10 @@ struct ProfileView: View {
                 )
             }
             .sheet(isPresented: $showBudgetLimitSheet) {
-                MonthlyBudgetLimitSheet(monthlyBudgetLimitIdr: $monthlyBudgetLimitIdr)
+                EditCategoryBudgetSheet(
+                    viewModel: budgetViewModel,
+                    categories: budgetViewModel.budgetsSummary?.categories ?? []
+                )
             }
             .sheet(isPresented: $showPaydaySheet) {
                 PaydayDayPickerSheet(session: session)
@@ -181,9 +203,7 @@ struct ProfileView: View {
                     icon: "chart.bar.fill",
                     iconTint: KosFlowColors.accentPrimary,
                     title: "Batas Beban Bulanan",
-                    trailingText: RupiahFormatter.string(
-                        from: Int64(monthlyBudgetLimitIdr)
-                    ),
+                    trailingText: budgetLimitTrailingText,
                     monospacedTrailingText: true
                 ) {
                     showBudgetLimitSheet = true
@@ -350,5 +370,29 @@ struct ProfileView: View {
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(KosFlowColors.textSecondary)
             .padding(.horizontal, 4)
+    }
+
+    private func refreshProfileData() async {
+        async let meTask = try? APIClient.shared.fetchMe()
+        async let summaryTask = try? APIClient.shared.fetchDashboardSummary()
+        async let initialBudgetTask: Void = budgetViewModel.load()
+
+        let (me, summary, _) = await (meTask, summaryTask, initialBudgetTask)
+        if let me {
+            session.applyUserProfile(me)
+            if let serverInfo = me.paymentAccountInfo, !serverInfo.isEmpty {
+                savedPaymentAccountInfo = serverInfo
+            }
+        }
+        if let summary {
+            personalBurdenLimitIdr = summary.monthlyBudgetLimitIdr
+            if budgetViewModel.selectedMonth != summary.periodMonth {
+                budgetViewModel.selectedMonth = summary.periodMonth
+                await budgetViewModel.load()
+            }
+        }
+        if let loadedSummary = budgetViewModel.budgetsSummary {
+            personalBurdenLimitIdr = loadedSummary.personalBurdenLimitIdr
+        }
     }
 }

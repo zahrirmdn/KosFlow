@@ -82,6 +82,7 @@ final class GroupDetailViewModel {
     var balances: GroupBalancesResponse?
     var settlements: [GroupSettlementItemDTO] = []
     var groupTransactions: [TransactionDTO] = []
+    var transactionDetailsById: [String: TransactionDetailResponse] = [:]
     var wallets: [WalletDTO] = []
     var isLoading: Bool = false
     var errorMessage: String?
@@ -113,6 +114,30 @@ final class GroupDetailViewModel {
             groupTransactions = fetchedTxs
         } catch {
             errorMessage = error.localizedDescription
+        }
+
+        await loadGroupTransactionDetails(for: Array(groupTransactions.prefix(10)))
+    }
+
+    private func loadGroupTransactionDetails(for txs: [TransactionDTO]) async {
+        guard !txs.isEmpty else { return }
+        let fetched = await withTaskGroup(of: (String, TransactionDetailResponse?).self) { group in
+            for tx in txs {
+                group.addTask {
+                    let detail = try? await APIClient.shared.fetchTransactionDetail(id: tx.id)
+                    return (tx.id, detail)
+                }
+            }
+            var result: [String: TransactionDetailResponse] = [:]
+            for await (id, detail) in group {
+                if let detail {
+                    result[id] = detail
+                }
+            }
+            return result
+        }
+        for (id, detail) in fetched {
+            transactionDetailsById[id] = detail
         }
     }
 

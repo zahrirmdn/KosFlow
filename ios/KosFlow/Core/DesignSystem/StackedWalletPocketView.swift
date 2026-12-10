@@ -71,15 +71,15 @@ struct StackedWalletPocketView: View {
                         )
                     }
                     .buttonStyle(.borderless)
-                    .allowsHitTesting(!isFront)
+                    .allowsHitTesting(!isFront || peekingCardId != nil)
                     .padding(.horizontal, horizontalInset)
                     .padding(.bottom, bottomPadding)
                     .zIndex(Double(orderedVisibleCards.count - depthIndex))
                     .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(isFront ? [] : .isButton)
+                    .accessibilityAddTraits((!isFront || peekingCardId != nil) ? .isButton : [])
                     .accessibilityLabel(
                         isFront
-                            ? "\(wallet.name), kartu aktif"
+                            ? (peekingCardId != nil ? "Tutup pratinjau kartu, kembali ke \(wallet.name)" : "\(wallet.name), kartu aktif")
                             : (isPeeking ? "Ketuk lagi untuk membuka kartu \(wallet.name)" : "Tarik kartu \(wallet.name)")
                     )
                 }
@@ -219,10 +219,10 @@ struct StackedWalletPocketView: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 12, weight: .semibold))
                     }
-                    .foregroundStyle(KosFlowColors.accentPrimary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.14)))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(KosFlowColors.accentPrimary))
                 } else {
                     Text(peekingHint)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -348,10 +348,21 @@ struct StackedWalletPocketView: View {
     // MARK: - Two-Step Card Swap Handler
 
     private func handleCardTap(wallet: WalletDTO, isFront: Bool) {
-        guard !isFront else { return }
+        if isFront {
+            guard peekingCardId != nil else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if reduceMotion {
+                peekingCardId = nil
+            } else {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                    peekingCardId = nil
+                }
+            }
+            return
+        }
 
         if peekingCardId == wallet.id {
-            // Second tap: swap card into front slot
+            // Second tap on raised card: swap card into front slot
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             if reduceMotion {
                 peekingCardId = nil

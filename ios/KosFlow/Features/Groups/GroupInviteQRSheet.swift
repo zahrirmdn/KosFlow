@@ -19,71 +19,10 @@ struct GroupInviteQRSheet: View {
             title: "QR Undangan Grup",
             onClose: { dismiss() }
         ) {
-            VStack(spacing: 18) {
-                GroupQRPassCard(
-                    groupName: group.name,
-                    inviteCode: normalizedCode,
-                    qrImage: qrImage,
-                    copiedCode: copiedCode,
-                    notchColor: KosFlowColors.bgCanvas,
-                    onCopyTap: copyCode
-                )
-                .shadow(
-                    color: colorScheme == .light ? Color.black.opacity(0.08) : .clear,
-                    radius: 18,
-                    x: 0,
-                    y: 8
-                )
+            VStack(spacing: 20) {
+                tactilePassCard
 
-                HStack(spacing: 10) {
-                    Button {
-                        copyCode()
-                    } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: copiedCode ? "checkmark.circle.fill" : "doc.on.doc")
-                                .font(.system(size: 14, weight: .semibold))
-                            Text(copiedCode ? "Tersalin" : "Salin Kode")
-                                .font(.system(size: 14, weight: .semibold))
-                        }
-                        .foregroundStyle(copiedCode ? KosFlowColors.semanticSuccess : KosFlowColors.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(KosFlowColors.bgCard)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .stroke(
-                                            copiedCode ? KosFlowColors.semanticSuccess.opacity(0.45) : KosFlowColors.borderSubtle,
-                                            lineWidth: 1
-                                        )
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-
-                    if let shareImageURL {
-                        ShareLink(
-                            item: shareImageURL,
-                            preview: SharePreview(
-                                "QR Undangan \(group.name)",
-                                image: Image(uiImage: qrImage ?? UIImage())
-                            )
-                        ) {
-                            shareButtonLabel
-                        }
-                        .buttonStyle(.plain)
-                    } else if let qrImage {
-                        let rendered = Image(uiImage: qrImage)
-                        ShareLink(
-                            item: rendered,
-                            preview: SharePreview("QR Undangan \(group.name)", image: rendered)
-                        ) {
-                            shareButtonLabel
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                actionButtonsRow
             }
         }
         .task {
@@ -95,21 +34,276 @@ struct GroupInviteQRSheet: View {
         }
     }
 
-    private var shareButtonLabel: some View {
+    // MARK: - Tactile KosFlow Member Pass Card
+
+    private var tactilePassCard: some View {
+        VStack(spacing: 0) {
+            passHeaderBand
+
+            // High-Contrast Solid #FFFFFF QR Stage (always white even in Dark Mode)
+            VStack(spacing: 14) {
+                qrStageView
+
+                Text("Pindai kode QR ini lewat tab Grup Kos")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color(hex: 0x6E6E73))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity)
+            .background(Color.white)
+
+            perforatedStitchDivider
+
+            codeTicketStub
+        }
+        .clipShape(TicketCardShape(cornerRadius: 26, notchRadius: 10, notchOffsetFromBottom: 84))
+        .overlay(
+            TicketCardShape(cornerRadius: 26, notchRadius: 10, notchOffsetFromBottom: 84)
+                .stroke(
+                    colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06),
+                    lineWidth: 1
+                )
+        )
+        .shadow(
+            color: colorScheme == .light ? Color.black.opacity(0.06) : .clear,
+            radius: 16,
+            x: 0,
+            y: 8
+        )
+    }
+
+    private var passHeaderBand: some View {
+        ZStack(alignment: .bottom) {
+            LinearGradient(
+                colors: [
+                    Color(hex: 0x22252E),
+                    KosFlowColors.surfaceDarkStart,
+                    KosFlowColors.surfaceDarkEnd,
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            HStack(spacing: 12) {
+                Image("SplashLogo")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                    )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(group.name)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+
+                    Text("Grup Patungan KosFlow")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.64))
+                }
+
+                Spacer(minLength: 8)
+
+                Text("UNDANGAN")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(Color.white.opacity(0.88))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.12))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                    )
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+
+            Rectangle()
+                .fill(Color.clear)
+                .frame(height: 1)
+                .overlay(
+                    DashedHorizontalLine()
+                        .stroke(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .padding(.horizontal, 16)
+                )
+        }
+    }
+
+    private var qrStageView: some View {
+        ZStack {
+            QRCornerBrackets()
+                .stroke(Color(hex: 0x0A84FF).opacity(0.85), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .frame(width: 236, height: 236)
+
+            Group {
+                if let qrImage {
+                    ZStack {
+                        Image(uiImage: qrImage)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 204, height: 204)
+
+                        // Centered KosFlow emblem (<5% QR area; safe with correctionLevel "H")
+                        Image("SplashLogo")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 34, height: 34)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(Color.white)
+                            )
+                            .shadow(color: Color.black.opacity(0.08), radius: 3, x: 0, y: 1)
+                    }
+                    .padding(10)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color(hex: 0xF4F4F6))
+                        .frame(width: 224, height: 224)
+                        .overlay {
+                            ProgressView()
+                                .tint(Color(hex: 0x0A84FF))
+                        }
+                }
+            }
+        }
+    }
+
+    private var perforatedStitchDivider: some View {
+        ZStack {
+            Color.white
+                .frame(height: 20)
+
+            DashedHorizontalLine()
+                .stroke(Color(hex: 0xD1D5DB), style: StrokeStyle(lineWidth: 1.2, dash: [5, 5]))
+                .padding(.horizontal, 20)
+        }
+    }
+
+    private var codeTicketStub: some View {
+        Button {
+            copyCode()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("KODE UNDANGAN")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.3)
+                        .foregroundStyle(Color(hex: 0x6E6E73))
+
+                    Text(normalizedCode)
+                        .font(.system(size: 24, weight: .bold, design: .monospaced))
+                        .tracking(4)
+                        .foregroundStyle(Color(hex: 0x111113))
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 5) {
+                    Image(systemName: copiedCode ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(copiedCode ? "Tersalin" : "Salin")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(copiedCode ? Color(hex: 0x15803D) : Color(hex: 0x0A84FF))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule()
+                        .fill(copiedCode ? Color(hex: 0x22C55E).opacity(0.14) : Color(hex: 0x0A84FF).opacity(0.10))
+                )
+            }
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .frame(height: 74)
+            .background(Color(hex: 0xFAFAFC))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Bottom Action Hierarchy
+
+    private var actionButtonsRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                copyCode()
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: copiedCode ? "checkmark.circle.fill" : "doc.on.doc")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(copiedCode ? "Tersalin" : "Salin Kode")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(copiedCode ? KosFlowColors.semanticSuccess : KosFlowColors.textPrimary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(
+                    Capsule()
+                        .fill(KosFlowColors.bgCard)
+                        .overlay(
+                            Capsule()
+                                .stroke(
+                                    copiedCode ? KosFlowColors.semanticSuccess.opacity(0.45) : KosFlowColors.borderSubtle,
+                                    lineWidth: 1
+                                )
+                        )
+                )
+            }
+            .buttonStyle(.plain)
+
+            Group {
+                if let shareImageURL {
+                    ShareLink(
+                        item: shareImageURL,
+                        preview: SharePreview(
+                            "QR Undangan \(group.name)",
+                            image: Image(uiImage: qrImage ?? UIImage())
+                        )
+                    ) {
+                        sharePrimaryCapsuleLabel
+                    }
+                    .buttonStyle(.plain)
+                } else if let qrImage {
+                    let rendered = Image(uiImage: qrImage)
+                    ShareLink(
+                        item: rendered,
+                        preview: SharePreview("QR Undangan \(group.name)", image: rendered)
+                    ) {
+                        sharePrimaryCapsuleLabel
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var sharePrimaryCapsuleLabel: some View {
         HStack(spacing: 7) {
             Image(systemName: "square.and.arrow.up")
                 .font(.system(size: 14, weight: .semibold))
             Text("Bagikan QR")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
         }
         .foregroundStyle(Color.white)
         .frame(maxWidth: .infinity)
-        .frame(height: 50)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(KosFlowColors.accentPrimary)
-        )
+        .frame(height: 52)
+        .background(Capsule().fill(KosFlowColors.accentPrimary))
     }
+
+    // MARK: - Actions & Render
 
     private func copyCode() {
         UIPasteboard.general.string = normalizedCode
@@ -125,22 +319,11 @@ struct GroupInviteQRSheet: View {
 
     @MainActor
     private func renderShareCardFile(qrImage: UIImage) {
-        let shareCanvas = Color(hex: 0xF4F4F6)
-        let shareCard = VStack(spacing: 0) {
-            GroupQRPassCard(
-                groupName: group.name,
-                inviteCode: normalizedCode,
-                qrImage: qrImage,
-                copiedCode: false,
-                notchColor: shareCanvas,
-                onCopyTap: nil
-            )
-            .shadow(color: Color.black.opacity(0.08), radius: 14, x: 0, y: 6)
-        }
-        .padding(20)
-        .frame(width: 370)
-        .background(shareCanvas)
-
+        let shareCard = ShareableGroupQRCard(
+            groupName: group.name,
+            inviteCode: normalizedCode,
+            qrImage: qrImage
+        )
         let renderer = ImageRenderer(content: shareCard)
         renderer.scale = 3.0
         guard let renderedUIImage = renderer.uiImage,
@@ -160,216 +343,253 @@ struct GroupInviteQRSheet: View {
     }
 }
 
-/// Ticket-style Tactile QR Pass combining a Matte Obsidian header anchor
-/// with a solid pure-white scannable QR stage and perforated divider.
-private struct GroupQRPassCard: View {
+// MARK: - Custom Ticket & Bracket Shapes
+
+private struct TicketCardShape: Shape {
+    var cornerRadius: CGFloat = 26
+    var notchRadius: CGFloat = 10
+    var notchOffsetFromBottom: CGFloat = 104
+
+    func path(in rect: CGRect) -> Path {
+        let notchY = max(cornerRadius + notchRadius + 8, rect.height - notchOffsetFromBottom)
+        var path = Path()
+
+        path.move(to: CGPoint(x: rect.minX + cornerRadius, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - cornerRadius, y: rect.minY))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - cornerRadius, y: rect.minY + cornerRadius),
+            radius: cornerRadius,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+
+        path.addLine(to: CGPoint(x: rect.maxX, y: notchY - notchRadius))
+        path.addArc(
+            center: CGPoint(x: rect.maxX, y: notchY),
+            radius: notchRadius,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(90),
+            clockwise: true
+        )
+
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - cornerRadius))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - cornerRadius, y: rect.maxY - cornerRadius),
+            radius: cornerRadius,
+            startAngle: .degrees(0),
+            endAngle: .degrees(90),
+            clockwise: false
+        )
+
+        path.addLine(to: CGPoint(x: rect.minX + cornerRadius, y: rect.maxY))
+        path.addArc(
+            center: CGPoint(x: rect.minX + cornerRadius, y: rect.maxY - cornerRadius),
+            radius: cornerRadius,
+            startAngle: .degrees(90),
+            endAngle: .degrees(180),
+            clockwise: false
+        )
+
+        path.addLine(to: CGPoint(x: rect.minX, y: notchY + notchRadius))
+        path.addArc(
+            center: CGPoint(x: rect.minX, y: notchY),
+            radius: notchRadius,
+            startAngle: .degrees(90),
+            endAngle: .degrees(270),
+            clockwise: true
+        )
+
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + cornerRadius))
+        path.addArc(
+            center: CGPoint(x: rect.minX + cornerRadius, y: rect.minY + cornerRadius),
+            radius: cornerRadius,
+            startAngle: .degrees(180),
+            endAngle: .degrees(270),
+            clockwise: false
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct DashedHorizontalLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+
+private struct QRCornerBrackets: Shape {
+    var armLength: CGFloat = 22
+    var cornerRadius: CGFloat = 14
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let l = armLength
+        let r = cornerRadius
+
+        // Top-Left
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + l))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + r, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + l, y: rect.minY))
+
+        // Top-Right
+        path.move(to: CGPoint(x: rect.maxX - l, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + r),
+            control: CGPoint(x: rect.maxX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + l))
+
+        // Bottom-Right
+        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - l))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - r, y: rect.maxY),
+            control: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - l, y: rect.maxY))
+
+        // Bottom-Left
+        path.move(to: CGPoint(x: rect.minX + l, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - r),
+            control: CGPoint(x: rect.minX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - l))
+
+        return path
+    }
+}
+
+// MARK: - Shareable Pass Export View (ImageRenderer)
+
+private struct ShareableGroupQRCard: View {
     let groupName: String
     let inviteCode: String
-    let qrImage: UIImage?
-    let copiedCode: Bool
-    let notchColor: Color
-    let onCopyTap: (() -> Void)?
+    let qrImage: UIImage
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top Matte Obsidian Pass Header
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center) {
-                    HStack(spacing: 8) {
-                        Image("SplashLogo")
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 24, height: 24)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .stroke(Color.white.opacity(0.18), lineWidth: 0.75)
-                            )
-
-                        Text("KosFlow Pass")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.88))
-                    }
-
-                    Spacer()
-
-                    Text("GRUP KOS")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(0.9)
-                        .foregroundStyle(Color(hex: 0x0A84FF))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color(hex: 0x0A84FF).opacity(0.16)))
-                }
-
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(groupName)
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(Color.white)
-                            .lineLimit(1)
-
-                        Text("Pindai QR untuk bergabung otomatis")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Color.white.opacity(0.64))
-                    }
-
-                    Spacer(minLength: 8)
-
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.10))
-                            .frame(width: 38, height: 38)
-                        Image(systemName: "person.3.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.88))
-                    }
-                }
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 20)
-            .padding(.bottom, 18)
-            .background(
+            ZStack(alignment: .bottom) {
                 LinearGradient(
-                    colors: [Color(hex: 0x22252E), Color(hex: 0x15171D)],
+                    colors: [
+                        Color(hex: 0x22252E),
+                        Color(hex: 0x181A20),
+                        Color(hex: 0x111318),
+                    ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-            )
 
-            // Perforated Ticket Tear Line with Side Notches
-            ZStack {
-                Rectangle()
-                    .fill(Color.white)
-                    .frame(height: 18)
+                HStack(spacing: 12) {
+                    Image("SplashLogo")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 38, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                PassPerforationLine()
-                    .stroke(
-                        Color(hex: 0xD1D5DB),
-                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
-                    )
-                    .frame(height: 1.5)
-                    .padding(.horizontal, 16)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(groupName)
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
 
-                HStack {
-                    Circle()
-                        .fill(notchColor)
-                        .frame(width: 18, height: 18)
-                        .offset(x: -9)
+                        Text("Grup Patungan KosFlow")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.64))
+                    }
+
                     Spacer()
-                    Circle()
-                        .fill(notchColor)
-                        .frame(width: 18, height: 18)
-                        .offset(x: 9)
-                }
-            }
-            .background(Color.white)
 
-            // Solid Pure White Scannable QR Stage (High Contrast in Light & Dark Mode)
+                    Text("UNDANGAN")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.1)
+                        .foregroundStyle(Color.white.opacity(0.88))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 18)
+            }
+
             VStack(spacing: 16) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(hex: 0xF8F9FB))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Color(hex: 0xE5E7EB), lineWidth: 1)
-                        )
-                        .frame(width: 246, height: 246)
+                    QRCornerBrackets()
+                        .stroke(Color(hex: 0x0A84FF).opacity(0.85), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .frame(width: 236, height: 236)
 
-                    if let qrImage {
+                    ZStack {
                         Image(uiImage: qrImage)
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 218, height: 218)
-                            .padding(8)
-                            .background(Color.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    } else {
-                        ProgressView()
-                            .tint(Color(hex: 0x0A84FF))
+                            .frame(width: 204, height: 204)
+
+                        Image("SplashLogo")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 34, height: 34)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(Color.white)
+                            )
                     }
+                    .padding(10)
+                    .background(Color.white)
                 }
 
-                // Tappable Code Pill
-                Group {
-                    if let onCopyTap {
-                        Button {
-                            onCopyTap()
-                        } label: {
-                            codePillContent
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        codePillContent
-                    }
-                }
-
-                Text("Buka KosFlow → Grup Kos → Ikon Scan QR di kanan atas")
-                    .font(.system(size: 11.5, weight: .medium))
+                Text("Pindai QR ini lewat tab Grup Kos")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color(hex: 0x6E6E73))
-                    .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 10)
-            .padding(.bottom, 22)
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
             .background(Color.white)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(Color.black.opacity(0.08), lineWidth: 1)
-        )
-    }
 
-    private var codePillContent: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+            ZStack {
+                Color.white.frame(height: 20)
+                DashedHorizontalLine()
+                    .stroke(Color(hex: 0xD1D5DB), style: StrokeStyle(lineWidth: 1.2, dash: [5, 5]))
+                    .padding(.horizontal, 20)
+            }
+
+            VStack(spacing: 4) {
                 Text("KODE UNDANGAN")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .tracking(1.1)
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(1.3)
                     .foregroundStyle(Color(hex: 0x6E6E73))
 
                 Text(inviteCode)
-                    .font(.system(size: 20, weight: .bold, design: .monospaced))
-                    .tracking(3.5)
+                    .font(.system(size: 25, weight: .bold, design: .monospaced))
+                    .tracking(4)
                     .foregroundStyle(Color(hex: 0x111113))
             }
-
-            Spacer(minLength: 8)
-
-            if onCopyTap != nil {
-                HStack(spacing: 5) {
-                    Image(systemName: copiedCode ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text(copiedCode ? "Tersalin" : "Salin")
-                        .font(.system(size: 12, weight: .semibold))
-                }
-                .foregroundStyle(copiedCode ? Color(hex: 0x10B981) : Color(hex: 0x0A84FF))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule()
-                        .fill((copiedCode ? Color(hex: 0x10B981) : Color(hex: 0x0A84FF)).opacity(0.12))
-                )
-            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 76)
+            .background(Color(hex: 0xFAFAFC))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .frame(width: 246)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(hex: 0xF4F4F6))
+        .frame(width: 340)
+        .clipShape(TicketCardShape(cornerRadius: 26, notchRadius: 10, notchOffsetFromBottom: 86))
+        .overlay(
+            TicketCardShape(cornerRadius: 26, notchRadius: 10, notchOffsetFromBottom: 86)
+                .stroke(Color.black.opacity(0.08), lineWidth: 1)
         )
-    }
-}
-
-private struct PassPerforationLine: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: 0, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.width, y: rect.midY))
-        return path
+        .padding(16)
+        .background(Color(hex: 0xF4F4F6))
     }
 }

@@ -161,7 +161,7 @@ struct DashboardView: View {
             }) {
                 PendingNotificationsSheet(viewModel: viewModel)
             }
-            .sheet(isPresented: $showQuickScanExpenseSheet, onDismiss: {
+            .fullScreenCover(isPresented: $showQuickScanExpenseSheet, onDismiss: {
                 Task { await viewModel.load() }
             }) {
                 QuickScanExpenseSheet(
@@ -394,11 +394,11 @@ struct DashboardView: View {
     // MARK: - Striped Progress Card (Beban Pribadi Bulan Ini -> BudgetAnalyticsView)
 
     private var monthlyBudgetCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             NavigationLink {
                 BudgetAnalyticsView(initialMonth: viewModel.summary?.periodMonth)
             } label: {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("Beban Pribadi Bulan Ini")
                             .font(.system(size: 18, weight: .semibold))
@@ -425,24 +425,19 @@ struct DashboardView: View {
 
                         Spacer()
 
-                        Text(
-                            "\(RupiahFormatter.string(from: monthlyActualExpense)) / \(RupiahFormatter.string(from: monthlyBudgetTarget))"
-                        )
-                        .font(.system(size: 13, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(KosFlowColors.textPrimary)
+                        HStack(spacing: 4) {
+                            Text(RupiahFormatter.string(from: monthlyActualExpense, hidden: isBalanceHidden))
+                                .font(.system(size: 14, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(KosFlowColors.textPrimary)
+
+                            Text("/ \(RupiahFormatter.string(from: monthlyBudgetTarget, hidden: isBalanceHidden))")
+                                .font(.system(size: 14, weight: .regular))
+                                .monospacedDigit()
+                                .foregroundStyle(KosFlowColors.textSecondary)
+                        }
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    }
-
-                    HStack {
-                        Text("Buka Perencanaan & Analitik")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.accentPrimary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(KosFlowColors.accentPrimary)
                     }
                 }
                 .contentShape(Rectangle())
@@ -453,23 +448,36 @@ struct DashboardView: View {
                 .fill(KosFlowColors.borderSubtle)
                 .frame(height: 1)
 
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showBudgetLimitSheet = true
-            } label: {
-                HStack {
-                    Text("Atur batas bulanan")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textPrimary)
-                    Spacer()
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(KosFlowColors.accentPrimary)
+            HStack {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showBudgetLimitSheet = true
+                } label: {
+                    Text("Ubah Batas")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
                 }
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                NavigationLink {
+                    BudgetAnalyticsView(initialMonth: viewModel.summary?.periodMonth)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Perencanaan & Analitik")
+                            .font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(KosFlowColors.accentPrimary)
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .kosFlowCard(radius: KosFlowMetrics.cardRadius, padding: 18)
     }

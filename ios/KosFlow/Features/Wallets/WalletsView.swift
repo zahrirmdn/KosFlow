@@ -9,6 +9,7 @@ struct WalletsView: View {
     @State private var showAddSheet = false
     @State private var editingWallet: WalletDTO?
     @State private var showTransferSheet = false
+    @State private var showAllCardsSheet = false
     @State private var showGoalsTracker = false
     @State private var walletToArchive: WalletDTO?
     @State private var selectedPersonalTx: TransactionDTO?
@@ -77,10 +78,23 @@ struct WalletsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 } else {
-                    walletCarouselSection
-                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 12, trailing: 0))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                    StackedWalletPocketView(
+                        wallets: activeWallets,
+                        selectedWalletId: $selectedWalletId,
+                        isBalanceHidden: $isBalanceHidden,
+                        onSetDefault: { wallet in
+                            Task {
+                                await viewModel.setDefaultWallet(wallet)
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            }
+                        },
+                        onSelectFromAllSheet: {
+                            showAllCardsSheet = true
+                        }
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
 
                     walletQuickActionRow
                         .listRowInsets(EdgeInsets(top: 4, leading: KosFlowMetrics.screenPadding, bottom: 12, trailing: KosFlowMetrics.screenPadding))
@@ -202,6 +216,13 @@ struct WalletsView: View {
                     initialSourceWalletId: selectedWallet?.id ?? ""
                 )
             }
+            .sheet(isPresented: $showAllCardsSheet) {
+                AllWalletCardsSheet(
+                    wallets: activeWallets,
+                    selectedWalletId: $selectedWalletId,
+                    isBalanceHidden: isBalanceHidden
+                )
+            }
             .alert(
                 "Arsipkan Dompet?",
                 isPresented: Binding(
@@ -298,47 +319,6 @@ struct WalletsView: View {
             }
         }
         .padding(.horizontal, KosFlowMetrics.screenPadding)
-    }
-
-    // MARK: - Horizontal Wallet Carousel
-
-    private var walletCarouselSection: some View {
-        VStack(spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
-                    ForEach(activeWallets) { wallet in
-                        WalletPocketCard(
-                            wallet: wallet,
-                            isBalanceHidden: $isBalanceHidden,
-                            onSetDefault: wallet.isDefault ? nil : {
-                                Task {
-                                    await viewModel.setDefaultWallet(wallet)
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                }
-                            }
-                        )
-                        .containerRelativeFrame(.horizontal)
-                        .id(wallet.id)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .contentMargins(.horizontal, KosFlowMetrics.screenPadding, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $selectedWalletId)
-
-            if activeWallets.count > 1 {
-                HStack(spacing: 6) {
-                    ForEach(activeWallets) { wallet in
-                        let isCurrent = wallet.id == selectedWallet?.id
-                        Capsule()
-                            .fill(isCurrent ? KosFlowColors.accentPrimary : KosFlowColors.textTertiary.opacity(0.35))
-                            .frame(width: isCurrent ? 18 : 6, height: 6)
-                            .animation(.spring(response: 0.28, dampingFraction: 0.8), value: selectedWallet?.id)
-                    }
-                }
-            }
-        }
     }
 
     // MARK: - 3-Column Quick Action Row
@@ -453,19 +433,60 @@ struct WalletsView: View {
 
 struct WalletFormSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
     let viewModel: WalletsViewModel
     var editingWallet: WalletDTO? = nil
 
-    @State private var name: String = ""
     @State private var type: WalletType = .bank
+    @State private var selectedBrand: WalletBrand = WalletBrandCatalog.indonesianBanks[0]
+    @State private var customName: String = ""
+    @State private var cardNumberFormatted: String = ""
     @State private var initialBalanceText: String = "0"
     @State private var isDefault: Bool = false
+    @State private var showAllBrandsSheet: Bool = false
     @State private var isSaving: Bool = false
 
     private var isEditing: Bool { editingWallet != nil }
 
-    private var trimmedName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var requiresCustomNameInput: Bool {
+        type == .cash || selectedBrand.isCustomFallback
+    }
+
+    private var resolvedWalletName: String {
+        if requiresCustomNameInput {
+            return customName.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return selectedBrand.displayName
+    }
+
+    private var resolvedInstitutionCode: String {
+        selectedBrand.code
+    }
+
+    private var resolvedCardDigits: String {
+        guard type != .cash else { return "" }
+        return WalletCardNumberFormatter.digitsOnly(from: cardNumberFormatted)
+    }
+
+    private var isCardNumberValid: Bool {
+        let digits = resolvedCardDigits
+        return digits.isEmpty || (digits.count >= 4 && digits.count <= 19)
+    }
+
+    private var isFormValid: Bool {
+        !resolvedWalletName.isEmpty && isCardNumberValid
+    }
+
+    private var quickBrandsForType: [WalletBrand] {
+        switch type {
+        case .bank:
+            // Top 6 popular Indonesian banks shown inline + button for full 16-bank directory
+            return Array(WalletBrandCatalog.indonesianBanks.prefix(6))
+        case .ewallet:
+            return WalletBrandCatalog.brands(for: .ewallet)
+        case .cash:
+            return [WalletBrandCatalog.cashBrand]
+        }
     }
 
     var body: some View {
@@ -476,7 +497,7 @@ struct WalletFormSheet: View {
             primaryTitle: isEditing ? "Simpan Perubahan" : "Simpan Dompet",
             primaryStyle: .dark,
             isPrimaryLoading: isSaving,
-            isPrimaryDisabled: trimmedName.isEmpty,
+            isPrimaryDisabled: !isFormValid,
             onPrimaryTap: { Task { await save() } }
         ) {
             if !isEditing {
@@ -486,26 +507,8 @@ struct WalletFormSheet: View {
                 )
             }
 
-            // Nama & Tipe Dompet card
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nama Dompet")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-
-                    TextField("Mis. BCA, GoPay, Tunai Kos", text: $name)
-                        .font(.system(size: 15, weight: .medium))
-                        .padding(12)
-                        .background(KosFlowColors.bgInset)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                        )
-                }
-
-                KosFlowFieldDivider()
-
+            // Jenis Dompet + Pilihan Institusi (Bank / E-Wallet) + Nomor Kartu
+            VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Jenis Dompet")
                         .font(.system(size: 13, weight: .medium))
@@ -517,7 +520,7 @@ struct WalletFormSheet: View {
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                    type = walletType
+                                    applyWalletTypeChange(walletType)
                                 }
                             } label: {
                                 VStack(spacing: 6) {
@@ -529,7 +532,7 @@ struct WalletFormSheet: View {
                                         .foregroundStyle(isSelected ? Color.white : KosFlowColors.textSecondary)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 68)
+                                .frame(height: 66)
                                 .background(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
@@ -541,6 +544,175 @@ struct WalletFormSheet: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    }
+                }
+
+                if type != .cash {
+                    KosFlowFieldDivider()
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(type == .bank ? "Pilih Bank" : "Pilih E-Wallet")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+
+                            Spacer()
+
+                            if type == .bank {
+                                Button("Lihat Semua (\(WalletBrandCatalog.indonesianBanks.count))") {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    showAllBrandsSheet = true
+                                }
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.accentPrimary)
+                            }
+                        }
+
+                        // Selected bank card highlight when user picked one from full directory outside top 6
+                        if type == .bank && !quickBrandsForType.contains(where: { $0.code == selectedBrand.code }) {
+                            HStack(spacing: 10) {
+                                WalletBrandLogoView(brand: selectedBrand, size: 32)
+                                Text(selectedBrand.displayName)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                Spacer()
+                                Text("Dipilih")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.accentPrimary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.12)))
+                            }
+                            .padding(10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(KosFlowColors.bgInset)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(KosFlowColors.accentPrimary.opacity(0.45), lineWidth: 1)
+                                    )
+                            )
+                        }
+
+                        LazyVGrid(
+                            columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+                            spacing: 10
+                        ) {
+                            ForEach(quickBrandsForType) { brand in
+                                let isSelected = selectedBrand.code == brand.code
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                        selectedBrand = brand
+                                        if !brand.isCustomFallback {
+                                            customName = brand.displayName
+                                        } else {
+                                            customName = ""
+                                        }
+                                    }
+                                } label: {
+                                    VStack(spacing: 7) {
+                                        WalletBrandLogoView(brand: brand, size: 34)
+                                        Text(brand.displayName)
+                                            .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                                            .foregroundStyle(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.textPrimary)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 6)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(isSelected ? KosFlowColors.accentPrimary.opacity(0.10) : KosFlowColors.bgInset)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                    .stroke(
+                                                        isSelected ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
+                                                        lineWidth: isSelected ? 1.5 : 1
+                                                    )
+                                            )
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                if requiresCustomNameInput {
+                    KosFlowFieldDivider()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(type == .cash ? "Nama Dompet Tunai" : (type == .bank ? "Nama Bank" : "Nama E-Wallet"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(KosFlowColors.textSecondary)
+
+                        TextField(
+                            type == .cash ? "Mis. Tunai Dompet, Kas Kos" : (type == .bank ? "Mis. Bank Syariah Daerah" : "Mis. Sakuku, AstraPay"),
+                            text: $customName
+                        )
+                        .font(.system(size: 15, weight: .medium))
+                        .padding(12)
+                        .background(KosFlowColors.bgInset)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                        )
+                    }
+                }
+
+                if type != .cash {
+                    KosFlowFieldDivider()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Nomor Kartu (Opsional)")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+                            Spacer()
+                            if !resolvedCardDigits.isEmpty && !isCardNumberValid {
+                                Text("Min. 4 angka")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.semanticDanger)
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "creditcard.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textSecondary)
+
+                            TextField("3745 6987 4096 3960", text: $cardNumberFormatted)
+                                .keyboardType(.numberPad)
+                                .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                                .monospacedDigit()
+                                .onChange(of: cardNumberFormatted) { _, newValue in
+                                    let formatted = WalletCardNumberFormatter.formatted(newValue) ?? ""
+                                    if formatted != newValue {
+                                        cardNumberFormatted = formatted
+                                    }
+                                }
+
+                            if !cardNumberFormatted.isEmpty {
+                                Button {
+                                    cardNumberFormatted = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 15))
+                                        .foregroundStyle(KosFlowColors.textTertiary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(12)
+                        .background(KosFlowColors.bgInset)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                        )
                     }
                 }
             }
@@ -565,39 +737,275 @@ struct WalletFormSheet: View {
             }
             .kosFlowCard(radius: 20, padding: 16)
         }
+        .sheet(isPresented: $showAllBrandsSheet) {
+            InstitutionBrandPickerSheet(
+                walletType: type,
+                selectedBrandCode: selectedBrand.code
+            ) { chosenBrand in
+                selectedBrand = chosenBrand
+                if !chosenBrand.isCustomFallback {
+                    customName = chosenBrand.displayName
+                } else {
+                    customName = ""
+                }
+            }
+        }
         .onAppear {
             if let editingWallet {
-                name = editingWallet.name
                 type = editingWallet.type
+                selectedBrand = WalletBrandCatalog.resolve(for: editingWallet)
+                customName = editingWallet.name
+                cardNumberFormatted = WalletCardNumberFormatter.formatted(editingWallet.cardNumber) ?? ""
                 isDefault = editingWallet.isDefault
+            } else {
+                type = .bank
+                selectedBrand = WalletBrandCatalog.indonesianBanks[0]
+                customName = selectedBrand.displayName
+            }
+        }
+    }
+
+    private func applyWalletTypeChange(_ newType: WalletType) {
+        type = newType
+        switch newType {
+        case .bank:
+            selectedBrand = WalletBrandCatalog.indonesianBanks[0]
+            customName = selectedBrand.displayName
+        case .ewallet:
+            selectedBrand = WalletBrandCatalog.indonesianEWallets[0]
+            customName = selectedBrand.displayName
+        case .cash:
+            selectedBrand = WalletBrandCatalog.cashBrand
+            if customName.isEmpty || WalletBrandCatalog.allKnownBrands.contains(where: { $0.displayName == customName }) {
+                customName = "Tunai"
             }
         }
     }
 
     private func save() async {
-        guard !trimmedName.isEmpty else { return }
+        guard isFormValid else { return }
         isSaving = true
         let ok: Bool
+        let cardNumberPayload: String? = (type == .cash || resolvedCardDigits.isEmpty) ? nil : resolvedCardDigits
         if let editingWallet {
             ok = await viewModel.updateWallet(
                 id: editingWallet.id,
-                name: trimmedName,
+                name: resolvedWalletName,
                 type: type,
+                institutionCode: resolvedInstitutionCode,
+                cardNumber: cardNumberPayload ?? "",
                 isDefault: isDefault
             )
         } else {
             let initialBalance = Int64(initialBalanceText) ?? 0
             ok = await viewModel.createWallet(
-                name: trimmedName,
+                name: resolvedWalletName,
                 type: type,
+                institutionCode: resolvedInstitutionCode,
+                cardNumber: cardNumberPayload,
                 initialBalanceIdr: initialBalance,
                 isDefault: isDefault
             )
         }
         isSaving = false
         if ok {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: isEditing ? "Dompet Diperbarui" : "Dompet Ditambahkan",
+                message: "Dompet \(resolvedWalletName) berhasil disimpan."
+            )
             dismiss()
+        }
+    }
+}
+
+// MARK: - Full Bank / E-Wallet Brand Picker Sheet
+
+private struct InstitutionBrandPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let walletType: WalletType
+    let selectedBrandCode: String
+    let onSelect: (WalletBrand) -> Void
+
+    @State private var searchText: String = ""
+
+    private var filteredBrands: [WalletBrand] {
+        let all = WalletBrandCatalog.brands(for: walletType)
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return all }
+        return all.filter { $0.displayName.lowercased().contains(q) || $0.code.lowercased().contains(q) }
+    }
+
+    var body: some View {
+        KosFlowSheetScaffold(
+            title: walletType == .bank ? "Pilih Bank Indonesia" : "Pilih E-Wallet",
+            onClose: { dismiss() }
+        ) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+
+                TextField("Cari nama bank...", text: $searchText)
+                    .font(.system(size: 14))
+                    .textInputAutocapitalization(.never)
+
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(KosFlowColors.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(12)
+            .background(KosFlowColors.bgCard)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+            )
+
+            VStack(spacing: 0) {
+                ForEach(Array(filteredBrands.enumerated()), id: \.element.id) { index, brand in
+                    let isSelected = brand.code == selectedBrandCode
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onSelect(brand)
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 12) {
+                            WalletBrandLogoView(brand: brand, size: 38)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(brand.displayName)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                if brand.isCustomFallback {
+                                    Text("Masukkan nama secara manual")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                }
+                            }
+
+                            Spacer()
+
+                            if isSelected {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(KosFlowColors.accentPrimary)
+                            }
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if index < filteredBrands.count - 1 {
+                        KosFlowFieldDivider()
+                            .padding(.leading, 50)
+                    }
+                }
+            }
+            .kosFlowCard(radius: 20, padding: 16)
+        }
+    }
+}
+
+// MARK: - All Wallet Cards Switcher Sheet
+
+private struct AllWalletCardsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let wallets: [WalletDTO]
+    @Binding var selectedWalletId: String?
+    let isBalanceHidden: Bool
+
+    var body: some View {
+        KosFlowSheetScaffold(
+            title: "Semua Kartu & Dompet",
+            onClose: { dismiss() }
+        ) {
+            VStack(spacing: 12) {
+                ForEach(wallets) { wallet in
+                    let brand = WalletBrandCatalog.resolve(for: wallet)
+                    let isSelected = wallet.id == (selectedWalletId ?? wallets.first(where: { $0.isDefault })?.id ?? wallets.first?.id)
+                    let cardText = WalletCardNumberFormatter.displayText(
+                        cardNumber: wallet.cardNumber,
+                        isHidden: isBalanceHidden
+                    )
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                            selectedWalletId = wallet.id
+                        }
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 12) {
+                            WalletBrandLogoView(brand: brand, size: 42)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(wallet.name)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.textPrimary)
+                                        .lineLimit(1)
+
+                                    if wallet.isDefault {
+                                        Text("Default")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(Color.white)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(KosFlowColors.accentPrimary)
+                                            .clipShape(Capsule())
+                                    }
+                                }
+
+                                if let cardText {
+                                    Text(cardText)
+                                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                        .monospacedDigit()
+                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                } else {
+                                    Text(wallet.type.displayName)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(KosFlowColors.textSecondary)
+                                }
+                            }
+
+                            Spacer(minLength: 8)
+
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(RupiahFormatter.string(from: wallet.balanceIdr, hidden: isBalanceHidden))
+                                    .font(.system(size: 14, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                                if isSelected {
+                                    Text("Aktif")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(KosFlowColors.accentPrimary)
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(KosFlowColors.bgCard)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .stroke(
+                                            isSelected ? KosFlowColors.accentPrimary : KosFlowColors.borderSubtle,
+                                            lineWidth: isSelected ? 1.5 : 1
+                                        )
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 }

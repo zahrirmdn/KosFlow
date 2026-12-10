@@ -79,6 +79,8 @@ final class WalletsViewModel {
     func createWallet(
         name: String,
         type: WalletType,
+        institutionCode: String? = nil,
+        cardNumber: String? = nil,
         initialBalanceIdr: Int64,
         isDefault: Bool
     ) async -> Bool {
@@ -88,6 +90,8 @@ final class WalletsViewModel {
                 CreateWalletRequest(
                     name: name,
                     type: type,
+                    institutionCode: institutionCode,
+                    cardNumber: cardNumber,
                     initialBalanceIdr: initialBalanceIdr,
                     isDefault: isDefault
                 )
@@ -108,6 +112,8 @@ final class WalletsViewModel {
                 payload: UpdateWalletRequest(
                     name: nil,
                     type: nil,
+                    institutionCode: nil,
+                    cardNumber: nil,
                     isDefault: true,
                     isArchived: nil
                 )
@@ -122,6 +128,8 @@ final class WalletsViewModel {
         id: String,
         name: String,
         type: WalletType,
+        institutionCode: String? = nil,
+        cardNumber: String? = nil,
         isDefault: Bool
     ) async -> Bool {
         errorMessage = nil
@@ -131,6 +139,8 @@ final class WalletsViewModel {
                 payload: UpdateWalletRequest(
                     name: name,
                     type: type,
+                    institutionCode: institutionCode,
+                    cardNumber: cardNumber,
                     isDefault: isDefault,
                     isArchived: nil
                 )
@@ -151,6 +161,8 @@ final class WalletsViewModel {
                 payload: UpdateWalletRequest(
                     name: nil,
                     type: nil,
+                    institutionCode: nil,
+                    cardNumber: nil,
                     isDefault: nil,
                     isArchived: true
                 )

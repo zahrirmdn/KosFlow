@@ -138,11 +138,58 @@ struct WalletDTO: Codable, Sendable, Identifiable, Hashable {
     let userId: String
     let name: String
     let type: WalletType
+    let institutionCode: String?
+    let cardNumber: String?
     let balanceIdr: Int64
     let isDefault: Bool
     let isArchived: Bool
     let createdAt: String
     let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, userId, name, type, institutionCode, cardNumber, balanceIdr, isDefault, isArchived, createdAt, updatedAt
+    }
+
+    init(
+        id: String,
+        userId: String,
+        name: String,
+        type: WalletType,
+        institutionCode: String? = nil,
+        cardNumber: String? = nil,
+        balanceIdr: Int64,
+        isDefault: Bool,
+        isArchived: Bool,
+        createdAt: String,
+        updatedAt: String
+    ) {
+        self.id = id
+        self.userId = userId
+        self.name = name
+        self.type = type
+        self.institutionCode = institutionCode
+        self.cardNumber = cardNumber
+        self.balanceIdr = balanceIdr
+        self.isDefault = isDefault
+        self.isArchived = isArchived
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        userId = try c.decode(String.self, forKey: .userId)
+        name = try c.decode(String.self, forKey: .name)
+        type = try c.decode(WalletType.self, forKey: .type)
+        institutionCode = try c.decodeIfPresent(String.self, forKey: .institutionCode)
+        cardNumber = try c.decodeIfPresent(String.self, forKey: .cardNumber)
+        balanceIdr = try c.decode(Int64.self, forKey: .balanceIdr)
+        isDefault = try c.decode(Bool.self, forKey: .isDefault)
+        isArchived = try c.decode(Bool.self, forKey: .isArchived)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        updatedAt = try c.decode(String.self, forKey: .updatedAt)
+    }
 }
 
 struct WalletsResponse: Codable, Sendable {
@@ -156,6 +203,8 @@ struct WalletResponse: Codable, Sendable {
 struct CreateWalletRequest: Codable, Sendable {
     let name: String
     let type: WalletType
+    let institutionCode: String?
+    let cardNumber: String?
     let initialBalanceIdr: Int64
     let isDefault: Bool
 }
@@ -163,6 +212,8 @@ struct CreateWalletRequest: Codable, Sendable {
 struct UpdateWalletRequest: Codable, Sendable {
     let name: String?
     let type: WalletType?
+    let institutionCode: String?
+    let cardNumber: String?
     let isDefault: Bool?
     let isArchived: Bool?
 }

@@ -212,5 +212,19 @@ export const TransactionDetailResponseSchema = z
     items: z.array(TransactionItemDtoSchema),
     splits: z.array(TransactionSplitDetailDtoSchema),
     viewerMemberId: UuidSchema.nullable(),
+    canDelete: z.boolean().optional(),
   })
   .openapi('TransactionDetailResponse');
+
+export const DeleteTransactionResponseSchema = z
+  .object({
+    deletedTransactionId: UuidSchema,
+    reversedWalletId: UuidSchema,
+    walletBalanceIdr: SignedIdrSchema,
+    reversedToWalletId: UuidSchema.nullable(),
+    toWalletBalanceIdr: SignedIdrSchema.nullable(),
+    reopenedBillMonthKey: z.string().nullable(),
+    adjustedGoalId: UuidSchema.nullable(),
+    message: z.string(),
+  })
+  .openapi('DeleteTransactionResponse');

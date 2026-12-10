@@ -149,3 +149,22 @@ Pada transaksi `group_split` yang menyertakan daftar `items` (baik hasil scan st
    - `transactions.personal_share_idr` mencatat total porsi milik pentalang sendiri (bagian patungan bersama + item khusus milik pentalang bila ada). Hanya peserta selain pentalang dengan porsi `> 0` yang menghasilkan baris utang aktif (`expense_splits` berstatus `unpaid`).
    - Seluruh penyisipan `transactions`, `transaction_items`, `expense_splits`, serta pemotongan saldo dompet pentalang berjalan dalam satu `db.transaction` (ACID).
 
+## 10. Penghapusan Transaksi & Pembalikan Saldo ACID (`DELETE /api/v1/transactions/:id`)
+
+Penghapusan catatan transaksi dilakukan dengan *soft-delete* (`transactions.deleted_at = NOW()`) serta pembalikan seluruh dampak saldo, utang/piutang, tagihan rutin, dan progres tabungan secara atomik dalam satu `db.transaction`:
+
+1. **Otorisasi & Validasi Pra-Syarat**:
+   - Hanya transaksi dengan `deleted_at IS NULL` yang dapat dihapus (`404` jika tidak ditemukan).
+   - Diizinkan hanya untuk pemilik transaksi (`transactions.user_id === userId`) **atau** anggota aktif ber-role `'admin'` pada grup terkait bila `group_id != null` (`403` jika bukan).
+   - Transaksi tipe `settlement` tidak dapat dihapus melalui endpoint ini (`409 Conflict` — alur pelunasan dikelola melalui modul settlement).
+   - Jika transaksi memiliki baris `expense_splits` dengan `paid_amount_idr > 0` atau `status !== 'unpaid'`, penghapusan **ditolak dengan `409 Conflict`** (`"Transaksi patungan sudah memiliki pelunasan dan tidak dapat dihapus"`). Jika seluruh split masih `unpaid` (`paid_amount_idr == 0`), seluruh `expense_splits` (dan `transaction_items`) milik transaksi tersebut dihapus.
+2. **Pembalikan Saldo Dompet (Int64 / BIGINT)**:
+   - `expense` / `group_split`: tambahkan kembali `total_amount_idr` ke `wallets.balance_idr` pada `wallet_id`.
+   - `income`: kurangi `total_amount_idr` dari `wallets.balance_idr` pada `wallet_id`.
+   - `transfer`: tambahkan kembali `total_amount_idr` ke `wallet_id` (dompet asal) dan kurangi `total_amount_idr` dari `to_wallet_id` (dompet tujuan).
+3. **Pemulihan Relasi Opsional**:
+   - **`bill_payments`**: jika ada baris dengan `transaction_id = tx.id`, hapus baris tersebut agar tagihan bulan bersangkutan otomatis kembali ke status belum lunas (`unpaid` / `overdue`).
+   - **`goal_contributions`**: jika ada kontribusi dengan `transaction_id = tx.id`, hapus kontribusi tersebut dan kurangi `financial_goals.current_amount_idr = MAX(0, current_amount_idr - amount_idr)`; jika `target_amount_idr > 0` dan `current_amount_idr < target_amount_idr` sementara `status === 'completed'`, turunkan status kembali menjadi `'in_progress'` (atau `'not_started'` bila `current_amount_idr === 0`).
+4. **Filter Konsisten**: Seluruh query pembacaan (`/transactions`, `/dashboard/summary`, `/budgets`, `/analytics/monthly`, `/groups/:id/balances`, `/transactions/:id`) wajib memfilter `transactions.deleted_at IS NULL`.
+
+

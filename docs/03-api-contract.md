@@ -58,8 +58,10 @@ Status kode standar:
 ### C. Transactions & Dashboard (`backend/src/routes/transactions.routes.ts`)
 | Method | Endpoint | Auth | Deskripsi |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/transactions` | Bearer JWT (Owner) | Riwayat transaksi user (filter `type`, `walletId`, `groupId`, `limit`, `offset`) |
+| `GET` | `/api/v1/transactions` | Bearer JWT (Owner) | Riwayat transaksi user (filter `type`, `walletId`, `groupId`, `limit`, `offset`, `deletedAt IS NULL`) |
 | `POST` | `/api/v1/transactions` | Bearer JWT (Owner) | Catat `income`, `expense`, `transfer`, `group_split`, atau transaksi Apple Shortcut |
+| `GET` | `/api/v1/transactions/:id` | Bearer JWT (Owner / Group Member) | Detail lengkap transaksi beserta item, split, dan rekening tujuan pentalang |
+| `DELETE` | `/api/v1/transactions/:id` | Bearer JWT (Owner / Group Admin) | Soft-delete transaksi + pembalikan saldo dompet, `expense_splits`, `bill_payments`, dan `goal_contributions` secara ACID (`409` jika split sudah ada pelunasan) |
 | `GET` | `/api/v1/dashboard/summary` | Bearer JWT (Owner) | Ringkasan siklus gajian (`?month=YYYY-MM`): total saldo dompet, pemasukan, beban pribadi (`personalShareIdr`), cashflow bersih, total piutang, total utang |
 
 ### D. Groups (`backend/src/routes/groups.routes.ts`)
@@ -272,6 +274,21 @@ Status kode standar:
         }
       ],
       "viewerMemberId": "..."
+    }
+    ```
+- **`DELETE /api/v1/transactions/:id`**:
+  - Akses diizinkan untuk pemilik transaksi (`tx.userId === userId`) **atau** Admin aktif pada `group_id` transaksi tersebut (`403` jika bukan). Menolak `409 Conflict` jika tipe `settlement` atau memiliki `expense_splits` dengan `paidAmountIdr > 0` / `status !== 'unpaid'`.
+  - **Response `200`:**
+    ```json
+    {
+      "deletedTransactionId": "...",
+      "reversedWalletId": "...",
+      "walletBalanceIdr": 500000,
+      "reversedToWalletId": null,
+      "toWalletBalanceIdr": null,
+      "reopenedBillMonthKey": null,
+      "adjustedGoalId": null,
+      "message": "Catatan transaksi berhasil dihapus dan saldo dompet telah dikembalikan."
     }
     ```
 

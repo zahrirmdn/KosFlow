@@ -1,8 +1,11 @@
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { db, type Database, type DbTransaction } from '../db/index.js';
 import {
+  billPayments,
   categories,
   expenseSplits,
+  financialGoals,
+  goalContributions,
   groupMembers,
   groups,
   settlements,
@@ -288,7 +291,8 @@ export async function createGroupSplitExpense(input: CreateGroupSplitInput) {
         .where(
           and(
             eq(transactions.userId, input.userId),
-            eq(transactions.idempotencyKey, input.idempotencyKey)
+            eq(transactions.idempotencyKey, input.idempotencyKey),
+            isNull(transactions.deletedAt)
           )
         )
         .limit(1);
@@ -911,7 +915,7 @@ export async function getSimplifiedGroupDebts(
     .from(groupMembers)
     .where(eq(groupMembers.groupId, groupId));
 
-  // 1. Aggregate all non-self splits in this group
+  // 1. Aggregate all non-self splits for active (non-deleted) transactions in this group
   const groupSplits = await executor
     .select({
       creditorMemberId: expenseSplits.creditorMemberId,
@@ -919,10 +923,12 @@ export async function getSimplifiedGroupDebts(
       owedAmountIdr: expenseSplits.owedAmountIdr,
     })
     .from(expenseSplits)
+    .innerJoin(transactions, eq(expenseSplits.transactionId, transactions.id))
     .where(
       and(
         eq(expenseSplits.groupId, groupId),
-        ne(expenseSplits.creditorMemberId, expenseSplits.debtorMemberId)
+        ne(expenseSplits.creditorMemberId, expenseSplits.debtorMemberId),
+        isNull(transactions.deletedAt)
       )
     );
 
@@ -980,7 +986,7 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
   const [tx] = await db
     .select()
     .from(transactions)
-    .where(eq(transactions.id, transactionId))
+    .where(and(eq(transactions.id, transactionId), isNull(transactions.deletedAt)))
     .limit(1);
 
   if (!tx) {
@@ -988,6 +994,7 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
   }
 
   let viewerMemberId: string | null = null;
+  let viewerIsGroupAdmin = false;
   let groupName: string | null = null;
   const membersById = new Map<string, { id: string; userId: string | null; displayName: string }>();
 
@@ -1003,6 +1010,7 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
           id: groupMembers.id,
           userId: groupMembers.userId,
           displayName: groupMembers.displayName,
+          role: groupMembers.role,
           isActive: groupMembers.isActive,
         })
         .from(groupMembers)
@@ -1018,6 +1026,9 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
       });
       if (member.userId === viewerUserId && member.isActive) {
         viewerMemberId = member.id;
+        if (member.role === 'admin') {
+          viewerIsGroupAdmin = true;
+        }
       }
     }
 
@@ -1134,7 +1145,282 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
       status: split.status,
     })),
     viewerMemberId,
+    canDelete:
+      (tx.userId === viewerUserId || viewerIsGroupAdmin) &&
+      (tx.type as string) !== 'settlement' &&
+      !splitRows.some((s) => s.paidAmountIdr > 0 || s.status !== 'unpaid'),
   };
+}
+
+// ============================================================================
+// Soft-Delete Transaction with ACID Reversal
+// ============================================================================
+
+export function assertTransactionSplitsDeletable(
+  splits: Array<{ paidAmountIdr: number; status: 'unpaid' | 'partial' | 'settled' }>
+): void {
+  const hasSettledSplit = splits.some(
+    (s) => s.paidAmountIdr > 0 || s.status !== 'unpaid'
+  );
+  if (hasSettledSplit) {
+    throw new AppError(
+      409,
+      'TransactionHasSettlements',
+      'Transaksi patungan sudah memiliki pelunasan dan tidak dapat dihapus'
+    );
+  }
+}
+
+export function computeWalletBalanceReversal(
+  txType: 'income' | 'expense' | 'transfer' | 'group_split',
+  totalAmountIdr: number
+): { sourceDeltaIdr: number; targetDeltaIdr: number } {
+  switch (txType) {
+    case 'expense':
+    case 'group_split':
+      return { sourceDeltaIdr: totalAmountIdr, targetDeltaIdr: 0 };
+    case 'income':
+      return { sourceDeltaIdr: -totalAmountIdr, targetDeltaIdr: 0 };
+    case 'transfer':
+      return { sourceDeltaIdr: totalAmountIdr, targetDeltaIdr: -totalAmountIdr };
+  }
+}
+
+export function computeGoalStateAfterContributionReversal(
+  goal: {
+    currentAmountIdr: number;
+    targetAmountIdr: number;
+    status: 'not_started' | 'in_progress' | 'completed' | 'paused';
+  },
+  reversedContributionIdr: number
+): {
+  currentAmountIdr: number;
+  status: 'not_started' | 'in_progress' | 'completed' | 'paused';
+} {
+  const nextAmountIdr = Math.max(0, goal.currentAmountIdr - reversedContributionIdr);
+  let nextStatus = goal.status;
+  if (
+    goal.status === 'completed' &&
+    goal.targetAmountIdr > 0 &&
+    nextAmountIdr < goal.targetAmountIdr
+  ) {
+    nextStatus = nextAmountIdr > 0 ? 'in_progress' : 'not_started';
+  }
+  return {
+    currentAmountIdr: nextAmountIdr,
+    status: nextStatus,
+  };
+}
+
+export interface DeleteTransactionResult {
+  deletedTransactionId: string;
+  reversedWalletId: string;
+  walletBalanceIdr: number;
+  reversedToWalletId: string | null;
+  toWalletBalanceIdr: number | null;
+  reopenedBillMonthKey: string | null;
+  adjustedGoalId: string | null;
+  message: string;
+}
+
+export async function deleteTransaction(
+  transactionId: string,
+  actorUserId: string
+): Promise<DeleteTransactionResult> {
+  return db.transaction(async (tx) => {
+    const [txRow] = await tx
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.id, transactionId), isNull(transactions.deletedAt)))
+      .for('update')
+      .limit(1);
+
+    if (!txRow) {
+      throw new AppError(404, 'TransactionNotFound', 'Catatan transaksi tidak ditemukan.');
+    }
+
+    if (txRow.userId !== actorUserId) {
+      if (!txRow.groupId) {
+        throw new AppError(403, 'Forbidden', 'Anda tidak memiliki izin menghapus transaksi ini.');
+      }
+
+      const [adminMembership] = await tx
+        .select({ id: groupMembers.id })
+        .from(groupMembers)
+        .where(
+          and(
+            eq(groupMembers.groupId, txRow.groupId),
+            eq(groupMembers.userId, actorUserId),
+            eq(groupMembers.isActive, true),
+            eq(groupMembers.role, 'admin')
+          )
+        )
+        .limit(1);
+
+      if (!adminMembership) {
+        throw new AppError(
+          403,
+          'Forbidden',
+          'Hanya pemilik transaksi atau Admin grup yang dapat menghapus transaksi ini.'
+        );
+      }
+    }
+
+    if ((txRow.type as string) === 'settlement') {
+      throw new AppError(
+        409,
+        'SettlementDeleteNotAllowed',
+        'Transaksi pelunasan dikelola melalui alur settlement dan tidak dapat dihapus langsung.'
+      );
+    }
+
+    // Check & clean splits + itemized rows
+    const splitRows = await tx
+      .select({
+        id: expenseSplits.id,
+        paidAmountIdr: expenseSplits.paidAmountIdr,
+        status: expenseSplits.status,
+      })
+      .from(expenseSplits)
+      .where(eq(expenseSplits.transactionId, txRow.id))
+      .for('update');
+
+    assertTransactionSplitsDeletable(splitRows);
+
+    if (splitRows.length > 0) {
+      await tx.delete(expenseSplits).where(eq(expenseSplits.transactionId, txRow.id));
+    }
+    await tx.delete(transactionItems).where(eq(transactionItems.transactionId, txRow.id));
+
+    // Lock & reverse wallet balance(s) in deterministic UUID order to prevent deadlocks
+    const { sourceDeltaIdr, targetDeltaIdr } = computeWalletBalanceReversal(
+      txRow.type,
+      txRow.totalAmountIdr
+    );
+
+    const hasTargetWallet = txRow.type === 'transfer' && Boolean(txRow.toWalletId);
+    const walletIdsToLock = hasTargetWallet && txRow.toWalletId
+      ? [txRow.walletId, txRow.toWalletId].sort()
+      : [txRow.walletId];
+
+    const lockedWalletsById = new Map<string, typeof wallets.$inferSelect>();
+    for (const wId of walletIdsToLock) {
+      const [locked] = await tx
+        .select()
+        .from(wallets)
+        .where(eq(wallets.id, wId))
+        .for('update')
+        .limit(1);
+      if (locked) {
+        lockedWalletsById.set(wId, locked);
+      }
+    }
+
+    const sourceWallet = lockedWalletsById.get(txRow.walletId);
+    if (!sourceWallet) {
+      throw new AppError(404, 'WalletNotFound', 'Dompet transaksi tidak ditemukan.');
+    }
+
+    const now = new Date();
+    const [updatedSource] = await tx
+      .update(wallets)
+      .set({
+        balanceIdr: sourceWallet.balanceIdr + sourceDeltaIdr,
+        updatedAt: now,
+      })
+      .where(eq(wallets.id, sourceWallet.id))
+      .returning();
+
+    let reversedToWalletId: string | null = null;
+    let toWalletBalanceIdr: number | null = null;
+    if (hasTargetWallet && txRow.toWalletId && targetDeltaIdr !== 0) {
+      const targetWallet = lockedWalletsById.get(txRow.toWalletId);
+      if (targetWallet) {
+        const [updatedTarget] = await tx
+          .update(wallets)
+          .set({
+            balanceIdr: targetWallet.balanceIdr + targetDeltaIdr,
+            updatedAt: now,
+          })
+          .where(eq(wallets.id, targetWallet.id))
+          .returning();
+        reversedToWalletId = targetWallet.id;
+        toWalletBalanceIdr = updatedTarget!.balanceIdr;
+      }
+    }
+
+    // Reopen linked recurring bill payment if any
+    let reopenedBillMonthKey: string | null = null;
+    const linkedBillPayments = await tx
+      .select({ id: billPayments.id, monthKey: billPayments.monthKey })
+      .from(billPayments)
+      .where(eq(billPayments.transactionId, txRow.id))
+      .for('update');
+
+    if (linkedBillPayments.length > 0) {
+      reopenedBillMonthKey = linkedBillPayments[0]!.monthKey;
+      await tx.delete(billPayments).where(eq(billPayments.transactionId, txRow.id));
+    }
+
+    // Reverse linked financial goal contribution(s) if any
+    let adjustedGoalId: string | null = null;
+    const linkedContributions = await tx
+      .select({
+        id: goalContributions.id,
+        goalId: goalContributions.goalId,
+        amountIdr: goalContributions.amountIdr,
+      })
+      .from(goalContributions)
+      .where(eq(goalContributions.transactionId, txRow.id))
+      .for('update');
+
+    for (const contrib of linkedContributions) {
+      const [goalRow] = await tx
+        .select()
+        .from(financialGoals)
+        .where(eq(financialGoals.id, contrib.goalId))
+        .for('update')
+        .limit(1);
+
+      if (goalRow) {
+        const nextGoalState = computeGoalStateAfterContributionReversal(
+          {
+            currentAmountIdr: goalRow.currentAmountIdr,
+            targetAmountIdr: goalRow.targetAmountIdr,
+            status: goalRow.status,
+          },
+          contrib.amountIdr
+        );
+        await tx
+          .update(financialGoals)
+          .set({
+            currentAmountIdr: nextGoalState.currentAmountIdr,
+            status: nextGoalState.status,
+            updatedAt: now,
+          })
+          .where(eq(financialGoals.id, goalRow.id));
+        adjustedGoalId = goalRow.id;
+      }
+      await tx.delete(goalContributions).where(eq(goalContributions.id, contrib.id));
+    }
+
+    // Soft-delete transaction row
+    await tx
+      .update(transactions)
+      .set({ deletedAt: now })
+      .where(eq(transactions.id, txRow.id));
+
+    return {
+      deletedTransactionId: txRow.id,
+      reversedWalletId: sourceWallet.id,
+      walletBalanceIdr: updatedSource!.balanceIdr,
+      reversedToWalletId,
+      toWalletBalanceIdr,
+      reopenedBillMonthKey,
+      adjustedGoalId,
+      message: 'Catatan transaksi berhasil dihapus dan saldo dompet telah dikembalikan.',
+    };
+  });
 }
 
 // ============================================================================

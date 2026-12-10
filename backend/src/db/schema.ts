@@ -201,6 +201,7 @@ export const transactions = pgTable(
     idempotencyKey: text('idempotency_key'),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (t) => [
     index('transactions_user_occurred_idx').on(t.userId, t.occurredAt),
@@ -208,7 +209,7 @@ export const transactions = pgTable(
     index('transactions_group_id_idx').on(t.groupId),
     uniqueIndex('transactions_user_idempotency_uidx')
       .on(t.userId, t.idempotencyKey)
-      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+      .where(sql`${t.idempotencyKey} IS NOT NULL AND ${t.deletedAt} IS NULL`),
     check('transactions_total_amount_positive_chk', sql`${t.totalAmountIdr} > 0`),
     check(
       'transactions_personal_share_bounds_chk',

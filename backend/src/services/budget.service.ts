@@ -417,7 +417,8 @@ export async function getMonthlyBudgetsSummary(
           and(
             eq(transactions.userId, userId),
             gte(transactions.occurredAt, start),
-            lt(transactions.occurredAt, end)
+            lt(transactions.occurredAt, end),
+            isNull(transactions.deletedAt)
           )
         ),
       db
@@ -426,7 +427,13 @@ export async function getMonthlyBudgetsSummary(
           totalAmountIdr: transactions.totalAmountIdr,
         })
         .from(transactions)
-        .where(and(eq(transactions.userId, userId), gte(transactions.occurredAt, start))),
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            gte(transactions.occurredAt, start),
+            isNull(transactions.deletedAt)
+          )
+        ),
       db
         .select({
           amountIdr: settlements.amountIdr,
@@ -530,7 +537,8 @@ export async function getMonthlyTopSpendingAnalytics(userId: string, monthParam?
           eq(transactions.userId, userId),
           inArray(transactions.type, ['expense', 'group_split']),
           gte(transactions.occurredAt, start),
-          lt(transactions.occurredAt, end)
+          lt(transactions.occurredAt, end),
+          isNull(transactions.deletedAt)
         )
       ),
   ]);

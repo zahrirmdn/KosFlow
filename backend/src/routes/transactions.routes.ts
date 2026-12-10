@@ -1,5 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { categories, groupMembers, transactions, wallets } from '../db/schema.js';
 import { getBillingCycleRange } from '../lib/date-cycle.js';
@@ -8,6 +8,7 @@ import { getUserPaydayDay } from '../services/account.service.js';
 import { AppError } from '../services/errors.js';
 import {
   createGroupSplitExpense,
+  deleteTransaction,
   getSimplifiedGroupDebts,
   getTransactionDetail,
 } from '../services/expense.service.js';
@@ -16,6 +17,7 @@ import {
   CreateTransactionSchema,
   DashboardSummaryQuerySchema,
   DashboardSummaryResponseSchema,
+  DeleteTransactionResponseSchema,
   ExpenseSplitDtoSchema,
   ListTransactionsQuerySchema,
   TransactionDetailResponseSchema,
@@ -92,7 +94,7 @@ transactionsRoutes.openapi(listTransactionsRoute, async (c) => {
       throw new AppError(403, 'NotGroupMember', 'Anda bukan anggota aktif dari grup ini.');
     }
 
-    const groupConditions = [eq(transactions.groupId, query.groupId)];
+    const groupConditions = [eq(transactions.groupId, query.groupId), isNull(transactions.deletedAt)];
     if (query.type) groupConditions.push(eq(transactions.type, query.type));
     if (query.walletId) groupConditions.push(eq(transactions.walletId, query.walletId));
 
@@ -107,7 +109,7 @@ transactionsRoutes.openapi(listTransactionsRoute, async (c) => {
     return c.json({ transactions: groupRows.map(serializeTransaction) }, 200);
   }
 
-  const conditions = [eq(transactions.userId, userId)];
+  const conditions = [eq(transactions.userId, userId), isNull(transactions.deletedAt)];
   if (query.type) conditions.push(eq(transactions.type, query.type));
   if (query.walletId) conditions.push(eq(transactions.walletId, query.walletId));
 
@@ -269,7 +271,8 @@ transactionsRoutes.openapi(createTransactionRoute, async (c) => {
         .where(
           and(
             eq(transactions.userId, userId),
-            eq(transactions.idempotencyKey, body.idempotencyKey)
+            eq(transactions.idempotencyKey, body.idempotencyKey),
+            isNull(transactions.deletedAt)
           )
         )
         .limit(1);
@@ -453,6 +456,43 @@ transactionsRoutes.openapi(getTransactionDetailRoute, async (c) => {
   return c.json(detail, 200);
 });
 
+const deleteTransactionRoute = createRoute({
+  method: 'delete',
+  path: '/{id}',
+  tags: ['Transactions'],
+  summary:
+    'Soft-delete catatan transaksi dengan pembalikan saldo dompet, splits, tagihan, dan goals secara ACID',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: TransactionIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Transaksi berhasil dihapus dan saldo dikembalikan',
+      content: { 'application/json': { schema: DeleteTransactionResponseSchema } },
+    },
+    403: {
+      description: 'Bukan pemilik transaksi atau Admin grup',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Transaksi tidak ditemukan',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Transaksi sudah memiliki pelunasan atau bertipe settlement',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+transactionsRoutes.openapi(deleteTransactionRoute, async (c) => {
+  const userId = c.get('userId');
+  const { id } = c.req.valid('param');
+  const result = await deleteTransaction(id, userId);
+  return c.json(result, 200);
+});
+
 // ============================================================================
 // Dashboard Summary Route (/api/v1/dashboard/summary)
 // ============================================================================
@@ -506,7 +546,8 @@ dashboardRoutes.openapi(dashboardSummaryRoute, async (c) => {
         eq(transactions.userId, userId),
         eq(transactions.type, 'income'),
         gte(transactions.occurredAt, start),
-        lt(transactions.occurredAt, end)
+        lt(transactions.occurredAt, end),
+        isNull(transactions.deletedAt)
       )
     );
 
@@ -520,7 +561,8 @@ dashboardRoutes.openapi(dashboardSummaryRoute, async (c) => {
         eq(transactions.userId, userId),
         inArray(transactions.type, ['expense', 'group_split']),
         gte(transactions.occurredAt, start),
-        lt(transactions.occurredAt, end)
+        lt(transactions.occurredAt, end),
+        isNull(transactions.deletedAt)
       )
     );
 

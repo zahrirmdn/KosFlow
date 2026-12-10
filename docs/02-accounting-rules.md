@@ -53,7 +53,7 @@ Semua operasi multi-baris wajib berjalan di dalam `db.transaction(async (tx) => 
      - **Dilarang** membuat baris `transactions` tipe `income` atau `expense` saat settlement dikonfirmasi agar uang pengganti talangan tidak mendistorsi laporan cashflow bulanan.
    - **Alokasi FIFO ke `expense_splits`:** Ambil baris `expense_splits` (`creditorMemberId = toMemberId`, `debtorMemberId = fromMemberId`, `status IN ('unpaid', 'partial')`) terurut `createdAt ASC, id ASC` (`.for('update')`), lalu alokasikan `amountIdr` secara berurutan hingga habis (`partial` atau `settled`).
 
-## 5. Debt Simplification & Aturan Soft-Leave
+## 5. Debt Simplification, Soft-Leave, Kelola Anggota & Hapus Grup
 
 - **Net Balance (`getSimplifiedGroupDebts`)**:
   - Dihitung dari akumulasi `expense_splits` (`creditor != debtor`: kreditur `+owedAmountIdr`, debitur `-owedAmountIdr`) dikurangi seluruh `settlements` berstatus `'confirmed'` (`fromMember +amountIdr`, `toMember -amountIdr`).
@@ -61,6 +61,15 @@ Semua operasi multi-baris wajib berjalan di dalam `db.transaction(async (tx) => 
 - **Soft-Delete & Soft-Leave**:
   - Dompet dan anggota grup tidak di-hard-delete jika masih memiliki riwayat (`isArchived = true` / `isActive = false, leftAt = now()`).
   - `softLeaveGroup()` **wajib menolak (`409 UnsettledGroupBalance`)** jika `netBalanceIdr !== 0`.
+- **Hapus Anggota oleh Admin (`DELETE /api/v1/groups/:id/members/:memberId`)**:
+  - Hanya **Admin grup** (`role = 'admin'` atau `created_by_user_id`) yang dapat menghapus anggota, dan dilarang menghapus dirinya sendiri (`400 CannotRemoveSelf`).
+  - Wajib menolak **`409 UnsettledGroupBalance`** jika `netBalanceIdr !== 0` atau anggota terlibat dalam pengajuan pelunasan berstatus `pending`.
+  - Jika anggota belum memiliki riwayat `transactions` / `expense_splits` / `settlements` / `transaction_items` di grup tersebut, baris `group_members` dihapus permanen; jika sudah memiliki riwayat historis, status diset nonaktif (`is_active = false`, `is_removed_by_admin = true`, `left_at = now()`) agar rincian transaksi historis tidak rusak.
+- **Hapus Grup oleh Admin (`DELETE /api/v1/groups/:id`)**:
+  - Hanya **Admin grup** yang diizinkan (`403 GroupAdminRequired` bagi non-Admin).
+  - Wajib menolak **`409 UnsettledGroupBalance`** jika ada anggota dengan `netBalanceIdr !== 0`, `expense_splits` yang belum lunas, atau `settlements` berstatus `pending`.
+  - Jika seluruh saldo sudah tepat `Rp0`, grup di-soft-delete secara atomik (`groups.deleted_at = now()`, `groups.is_archived = true`) dan seluruh keanggotaan aktif dinonaktifkan (`is_active = false`, `left_at = now()`) tanpa menghapus catatan `transactions` pribadi di dompet anggota.
+  - Seluruh query daftar/join/detail grup wajib memfilter `groups.deleted_at IS NULL`.
 
 ## 6. Aturan 5-Bucket Budgeting, Rollover Saldo, & Tagihan Rutin (v1.2)
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db, type Database, type DbTransaction } from '../db/index.js';
 import {
   billPayments,
@@ -353,7 +353,7 @@ export async function createGroupSplitExpense(input: CreateGroupSplitInput) {
     const [group] = await tx
       .select()
       .from(groups)
-      .where(and(eq(groups.id, input.groupId), eq(groups.isArchived, false)))
+      .where(and(eq(groups.id, input.groupId), eq(groups.isArchived, false), isNull(groups.deletedAt)))
       .limit(1);
 
     if (!group) {
@@ -1429,6 +1429,16 @@ export async function deleteTransaction(
 
 export async function softLeaveGroup(groupId: string, userId: string) {
   return db.transaction(async (tx) => {
+    const [group] = await tx
+      .select({ id: groups.id })
+      .from(groups)
+      .where(and(eq(groups.id, groupId), eq(groups.isArchived, false), isNull(groups.deletedAt)))
+      .limit(1);
+
+    if (!group) {
+      throw new AppError(404, 'GroupNotFound', 'Grup tidak ditemukan.');
+    }
+
     const [member] = await tx
       .select()
       .from(groupMembers)
@@ -1468,5 +1478,376 @@ export async function softLeaveGroup(groupId: string, userId: string) {
       .returning();
 
     return updatedMember!;
+  });
+}
+
+// ============================================================================
+// Admin Group Management & Group Deletion (Strict Rp0 & Zero-History Guards)
+// ============================================================================
+
+export function assertGroupAdminAccess(input: {
+  callerMember: { isActive: boolean; role: 'admin' | 'member' } | null | undefined;
+  callerUserId: string;
+  groupCreatedByUserId: string;
+}): void {
+  const { callerMember, callerUserId, groupCreatedByUserId } = input;
+  if (!callerMember || !callerMember.isActive) {
+    throw new AppError(403, 'GroupAdminRequired', 'Hanya Admin grup aktif yang dapat melakukan aksi ini.');
+  }
+  const isAdmin = callerMember.role === 'admin' || callerUserId === groupCreatedByUserId;
+  if (!isAdmin) {
+    throw new AppError(403, 'GroupAdminRequired', 'Hanya Admin grup yang dapat melakukan aksi ini.');
+  }
+}
+
+export function assertGroupMemberRemovable(input: {
+  isSelf: boolean;
+  netBalanceIdr: number;
+  hasPendingSettlement: boolean;
+}): void {
+  if (input.isSelf) {
+    throw new AppError(
+      400,
+      'CannotRemoveSelf',
+      'Admin tidak dapat menghapus dirinya sendiri. Gunakan Keluar dari Grup atau Hapus Grup.'
+    );
+  }
+  if (input.netBalanceIdr !== 0 || input.hasPendingSettlement) {
+    throw new AppError(
+      409,
+      'UnsettledGroupBalance',
+      'Anggota masih memiliki saldo utang/piutang aktif di grup ini.'
+    );
+  }
+}
+
+export function assertGroupDeletable(input: {
+  memberBalances: Array<{ netBalanceIdr: number }>;
+  hasUnpaidSplits: boolean;
+  hasPendingSettlements: boolean;
+}): void {
+  const hasNonZeroBalance = input.memberBalances.some((m) => m.netBalanceIdr !== 0);
+  if (hasNonZeroBalance || input.hasUnpaidSplits || input.hasPendingSettlements) {
+    throw new AppError(
+      409,
+      'UnsettledGroupBalance',
+      'Grup tidak dapat dihapus karena masih ada utang/piutang yang belum lunas.'
+    );
+  }
+}
+
+export interface GroupMemberManagementItem {
+  memberId: string;
+  groupId: string;
+  userId: string | null;
+  displayName: string;
+  role: 'admin' | 'member';
+  isGuest: boolean;
+  isActive: boolean;
+  status: 'active' | 'pending' | 'inactive';
+  avatarUrl: string | null;
+  netBalanceIdr: number;
+  joinedAt: string;
+  leftAt: string | null;
+}
+
+export async function getGroupMembersForManagement(
+  groupId: string,
+  callerUserId: string
+): Promise<{ groupId: string; members: GroupMemberManagementItem[] }> {
+  const [group] = await db
+    .select({ id: groups.id, createdByUserId: groups.createdByUserId })
+    .from(groups)
+    .where(and(eq(groups.id, groupId), eq(groups.isArchived, false), isNull(groups.deletedAt)))
+    .limit(1);
+
+  if (!group) {
+    throw new AppError(404, 'GroupNotFound', 'Grup tidak ditemukan.');
+  }
+
+  const [callerMember] = await db
+    .select({ isActive: groupMembers.isActive, role: groupMembers.role })
+    .from(groupMembers)
+    .where(
+      and(
+        eq(groupMembers.groupId, groupId),
+        eq(groupMembers.userId, callerUserId),
+        eq(groupMembers.isActive, true)
+      )
+    )
+    .limit(1);
+
+  assertGroupAdminAccess({
+    callerMember,
+    callerUserId,
+    groupCreatedByUserId: group.createdByUserId,
+  });
+
+  const [allMembers, debts] = await Promise.all([
+    db
+      .select()
+      .from(groupMembers)
+      .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.isRemovedByAdmin, false)))
+      .orderBy(desc(groupMembers.isActive), asc(groupMembers.joinedAt)),
+    getSimplifiedGroupDebts(groupId),
+  ]);
+
+  const balanceByMemberId = new Map(
+    debts.memberBalances.map((b) => [b.memberId, b])
+  );
+
+  const items: GroupMemberManagementItem[] = allMembers.map((member) => {
+    const balanceEntry = balanceByMemberId.get(member.id);
+    return {
+      memberId: member.id,
+      groupId: member.groupId,
+      userId: member.userId,
+      displayName: member.displayName,
+      role: member.role,
+      isGuest: member.isGuest,
+      isActive: member.isActive,
+      status: member.isActive ? 'active' : 'inactive',
+      avatarUrl: balanceEntry?.avatarUrl ?? null,
+      netBalanceIdr: balanceEntry?.netBalanceIdr ?? 0,
+      joinedAt: member.joinedAt.toISOString(),
+      leftAt: member.leftAt ? member.leftAt.toISOString() : null,
+    };
+  });
+
+  return { groupId, members: items };
+}
+
+export async function removeGroupMemberByAdmin(
+  groupId: string,
+  memberId: string,
+  adminUserId: string
+): Promise<{ memberId: string; action: 'deleted' | 'deactivated' }> {
+  return db.transaction(async (tx) => {
+    const [group] = await tx
+      .select({ id: groups.id, createdByUserId: groups.createdByUserId })
+      .from(groups)
+      .where(and(eq(groups.id, groupId), eq(groups.isArchived, false), isNull(groups.deletedAt)))
+      .limit(1);
+
+    if (!group) {
+      throw new AppError(404, 'GroupNotFound', 'Grup tidak ditemukan.');
+    }
+
+    const [callerMember] = await tx
+      .select({ id: groupMembers.id, isActive: groupMembers.isActive, role: groupMembers.role })
+      .from(groupMembers)
+      .where(
+        and(
+          eq(groupMembers.groupId, groupId),
+          eq(groupMembers.userId, adminUserId),
+          eq(groupMembers.isActive, true)
+        )
+      )
+      .limit(1);
+
+    assertGroupAdminAccess({
+      callerMember,
+      callerUserId: adminUserId,
+      groupCreatedByUserId: group.createdByUserId,
+    });
+
+    const [targetMember] = await tx
+      .select()
+      .from(groupMembers)
+      .where(and(eq(groupMembers.id, memberId), eq(groupMembers.groupId, groupId)))
+      .for('update')
+      .limit(1);
+
+    if (!targetMember) {
+      throw new AppError(404, 'MemberNotFound', 'Anggota grup tidak ditemukan.');
+    }
+
+    const [debts, pendingSettlementRow] = await Promise.all([
+      getSimplifiedGroupDebts(groupId, tx),
+      tx
+        .select({ id: settlements.id })
+        .from(settlements)
+        .where(
+          and(
+            eq(settlements.groupId, groupId),
+            eq(settlements.status, 'pending'),
+            or(
+              eq(settlements.fromMemberId, memberId),
+              eq(settlements.toMemberId, memberId)
+            )
+          )
+        )
+        .limit(1),
+    ]);
+
+    const targetBalance =
+      debts.memberBalances.find((m) => m.memberId === memberId)?.netBalanceIdr ?? 0;
+
+    assertGroupMemberRemovable({
+      isSelf: targetMember.userId !== null && targetMember.userId === adminUserId,
+      netBalanceIdr: targetBalance,
+      hasPendingSettlement: pendingSettlementRow.length > 0,
+    });
+
+    const [splitRef, settlementRef, itemRef, txRef] = await Promise.all([
+      tx
+        .select({ id: expenseSplits.id })
+        .from(expenseSplits)
+        .where(
+          and(
+            eq(expenseSplits.groupId, groupId),
+            or(
+              eq(expenseSplits.creditorMemberId, memberId),
+              eq(expenseSplits.debtorMemberId, memberId)
+            )
+          )
+        )
+        .limit(1),
+      tx
+        .select({ id: settlements.id })
+        .from(settlements)
+        .where(
+          and(
+            eq(settlements.groupId, groupId),
+            or(
+              eq(settlements.fromMemberId, memberId),
+              eq(settlements.toMemberId, memberId)
+            )
+          )
+        )
+        .limit(1),
+      tx
+        .select({ id: transactionItems.id })
+        .from(transactionItems)
+        .innerJoin(transactions, eq(transactionItems.transactionId, transactions.id))
+        .where(
+          and(
+            eq(transactions.groupId, groupId),
+            eq(transactionItems.assignedMemberId, memberId)
+          )
+        )
+        .limit(1),
+      targetMember.userId
+        ? tx
+            .select({ id: transactions.id })
+            .from(transactions)
+            .where(
+              and(
+                eq(transactions.groupId, groupId),
+                eq(transactions.userId, targetMember.userId)
+              )
+            )
+            .limit(1)
+        : Promise.resolve([]),
+    ]);
+
+    const hasHistory =
+      splitRef.length > 0 ||
+      settlementRef.length > 0 ||
+      itemRef.length > 0 ||
+      txRef.length > 0;
+
+    if (!hasHistory) {
+      await tx.delete(groupMembers).where(eq(groupMembers.id, memberId));
+      return { memberId, action: 'deleted' };
+    }
+
+    await tx
+      .update(groupMembers)
+      .set({
+        isActive: false,
+        isRemovedByAdmin: true,
+        leftAt: targetMember.leftAt ?? new Date(),
+      })
+      .where(eq(groupMembers.id, memberId));
+
+    return { memberId, action: 'deactivated' };
+  });
+}
+
+export async function deleteGroupByAdmin(
+  groupId: string,
+  adminUserId: string
+): Promise<{ deleted: true; groupId: string; deletedAt: string }> {
+  return db.transaction(async (tx) => {
+    const [group] = await tx
+      .select({ id: groups.id, createdByUserId: groups.createdByUserId })
+      .from(groups)
+      .where(and(eq(groups.id, groupId), isNull(groups.deletedAt)))
+      .for('update')
+      .limit(1);
+
+    if (!group) {
+      throw new AppError(404, 'GroupNotFound', 'Grup tidak ditemukan.');
+    }
+
+    const [callerMember] = await tx
+      .select({ id: groupMembers.id, isActive: groupMembers.isActive, role: groupMembers.role })
+      .from(groupMembers)
+      .where(
+        and(
+          eq(groupMembers.groupId, groupId),
+          eq(groupMembers.userId, adminUserId),
+          eq(groupMembers.isActive, true)
+        )
+      )
+      .limit(1);
+
+    assertGroupAdminAccess({
+      callerMember,
+      callerUserId: adminUserId,
+      groupCreatedByUserId: group.createdByUserId,
+    });
+
+    const [debts, unpaidSplitRow, pendingSettlementRow] = await Promise.all([
+      getSimplifiedGroupDebts(groupId, tx),
+      tx
+        .select({ id: expenseSplits.id })
+        .from(expenseSplits)
+        .innerJoin(transactions, eq(expenseSplits.transactionId, transactions.id))
+        .where(
+          and(
+            eq(expenseSplits.groupId, groupId),
+            isNull(transactions.deletedAt),
+            ne(expenseSplits.status, 'settled')
+          )
+        )
+        .limit(1),
+      tx
+        .select({ id: settlements.id })
+        .from(settlements)
+        .where(and(eq(settlements.groupId, groupId), eq(settlements.status, 'pending')))
+        .limit(1),
+    ]);
+
+    assertGroupDeletable({
+      memberBalances: debts.memberBalances,
+      hasUnpaidSplits: unpaidSplitRow.length > 0,
+      hasPendingSettlements: pendingSettlementRow.length > 0,
+    });
+
+    const now = new Date();
+    await tx
+      .update(groups)
+      .set({
+        deletedAt: now,
+        isArchived: true,
+        updatedAt: now,
+      })
+      .where(eq(groups.id, groupId));
+
+    await tx
+      .update(groupMembers)
+      .set({
+        isActive: false,
+        leftAt: now,
+      })
+      .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.isActive, true)));
+
+    return {
+      deleted: true,
+      groupId,
+      deletedAt: now.toISOString(),
+    };
   });
 }

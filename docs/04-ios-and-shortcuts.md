@@ -125,3 +125,12 @@ Implementasi acuan: `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `ios/KosFlow
   - Scanner kamera native berbasis `AVCaptureSession` + tombol torch dan `PhotosPicker` **Pilih dari Galeri**, dilengkapi fallback ramah untuk Simulator atau kondisi izin kamera ditolak.
   - `.onOpenURL` di root `KosFlowApp` otomatis mengarahkan deep link `kosflow://join?code=...` ke tab **Grup Kos** dan membuka `JoinGroupSheet` dengan kode terisi otomatis.
 
+## 11. Kelola Anggota & Hapus Grup oleh Admin (v2.5)
+
+- **Sheet `ManageGroupMembersSheet` (`GroupDetailView.swift`, berbasis `KosFlowSheetScaffold`):**
+  - Dapat dibuka Admin dari menu `ellipsis` (**Kelola Anggota**) maupun tautan `"Kelola"` di header seksi **Saldo Anggota**.
+  - Mengelompokkan anggota menjadi **Menunggu Persetujuan** (jika ada), **Anggota Aktif**, dan **Tidak Aktif / Keluar**, menampilkan `KosFlowAvatarBadge`, badge peran (`Admin` / `Guest` / `Nonaktif`), saldo bersih `.monospacedDigit()`, serta aksi hapus (`trash`) dengan konfirmasi sebelum memanggil `DELETE /api/v1/groups/:id/members/:memberId`.
+- **Hapus Grup oleh Admin (`GroupDetailView.swift`):**
+  - Opsi destruktif **"Hapus Grup"** tampil di menu `ellipsis` khusus Admin grup dengan dialog konfirmasi yang menjelaskan syarat saldo `Rp0`.
+  - Setelah `DELETE /api/v1/groups/:id` berhasil, `GroupDetailView` otomatis kembali ke `GroupsView`, me-refresh daftar grup & Beranda, serta memicu toast `KosFlowFeedbackCenter.showSuccess(...)`.
+

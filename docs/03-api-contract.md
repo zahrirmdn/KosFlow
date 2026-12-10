@@ -67,10 +67,14 @@ Status kode standar:
 ### D. Groups (`backend/src/routes/groups.routes.ts`)
 | Method | Endpoint | Auth | Rate Limit | Deskripsi |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/groups` | Bearer JWT | — | Daftar grup aktif yang diikuti user |
+| `GET` | `/api/v1/groups` | Bearer JWT | — | Daftar grup aktif yang diikuti user (`deleted_at IS NULL`) |
+| `GET` | `/api/v1/groups/:id` | Bearer JWT (Active Member) | — | Detail metadata grup aktif (`deleted_at IS NULL`) |
 | `POST` | `/api/v1/groups` | Bearer JWT | — | Buat grup baru dengan kode undangan 6 karakter unik + pembuat sebagai `admin` |
-| `POST` | `/api/v1/groups/join` | Bearer JWT | Ya (15 req/15m) | Gabung grup dengan `inviteCode` (6 karakter, case-insensitive) |
+| `POST` | `/api/v1/groups/join` | Bearer JWT | Ya (15 req/15m) | Gabung grup dengan `inviteCode` (6 karakter, case-insensitive, `deleted_at IS NULL`) |
 | `GET` | `/api/v1/groups/:id/balances` | Bearer JWT (Active Member) | — | Daftar `memberBalances` dan `simplifiedDebts` (Debt Simplification) |
+| `GET` | `/api/v1/groups/:id/members` | Bearer JWT (Group Admin) | — | Daftar anggota grup (`active`, `pending`, `inactive`) beserta saldo bersih masing-masing |
+| `DELETE` | `/api/v1/groups/:id/members/:memberId` | Bearer JWT (Group Admin) | — | Hapus/nonaktifkan anggota (tolak `403` non-Admin, `400` diri sendiri, `409` saldo/pending != 0) |
+| `DELETE` | `/api/v1/groups/:id` | Bearer JWT (Group Admin) | — | Soft-delete grup (`groups.deleted_at`); tolak `403` non-Admin atau `409` jika ada saldo/pelunasan pending |
 | `POST` | `/api/v1/groups/:id/leave` | Bearer JWT (Active Member) | — | Soft-leave (`isActive = false`); ditolak (`409`) jika `netBalanceIdr !== 0` |
 | `POST` | `/api/v1/groups/:id/guests` | Bearer JWT (Active Member) | — | Tambah Guest Member (`userId: null`, `isGuest: true`) ke grup |
 

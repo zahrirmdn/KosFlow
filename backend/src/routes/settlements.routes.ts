@@ -1,5 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
-import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { groupMembers, groups, settlements, wallets } from '../db/schema.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
@@ -79,7 +79,7 @@ groupSettlementsRoutes.openapi(listGroupSettlementsRoute, async (c) => {
   const [group] = await db
     .select({ id: groups.id })
     .from(groups)
-    .where(and(eq(groups.id, groupId), eq(groups.isArchived, false)))
+    .where(and(eq(groups.id, groupId), eq(groups.isArchived, false), isNull(groups.deletedAt)))
     .limit(1);
 
   if (!group) {
@@ -181,7 +181,7 @@ groupSettlementsRoutes.openapi(createGroupSettlementRoute, async (c) => {
   const [group] = await db
     .select({ id: groups.id })
     .from(groups)
-    .where(and(eq(groups.id, groupId), eq(groups.isArchived, false)))
+    .where(and(eq(groups.id, groupId), eq(groups.isArchived, false), isNull(groups.deletedAt)))
     .limit(1);
 
   if (!group) {

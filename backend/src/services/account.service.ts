@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { and, eq, isNotNull, ne } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   billPayments,
@@ -212,7 +212,13 @@ export async function deleteUserAccount(userId: string): Promise<{ deletedUserId
       })
       .from(groupMembers)
       .innerJoin(groups, eq(groups.id, groupMembers.groupId))
-      .where(and(eq(groupMembers.userId, userId), eq(groupMembers.isActive, true)));
+      .where(
+        and(
+          eq(groupMembers.userId, userId),
+          eq(groupMembers.isActive, true),
+          isNull(groups.deletedAt)
+        )
+      );
 
     const groupBalanceItems: GroupBalanceCheckItem[] = [];
     for (const membership of activeMemberships) {

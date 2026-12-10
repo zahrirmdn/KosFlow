@@ -141,6 +141,7 @@ export const groups = pgTable('groups', {
     .notNull()
     .references(() => users.id, { onDelete: 'restrict' }),
   isArchived: boolean('is_archived').notNull().default(false),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -161,6 +162,7 @@ export const groupMembers = pgTable(
     role: groupMemberRoleEnum('role').notNull().default('member'),
     isGuest: boolean('is_guest').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
+    isRemovedByAdmin: boolean('is_removed_by_admin').notNull().default(false),
     joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
     leftAt: timestamp('left_at', { withTimezone: true }),
   },

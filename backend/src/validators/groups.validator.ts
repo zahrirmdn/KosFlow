@@ -52,6 +52,52 @@ export const GroupIdParamSchema = z.object({
   id: UuidSchema,
 });
 
+export const GroupMemberParamSchema = z.object({
+  id: UuidSchema,
+  memberId: UuidSchema,
+});
+
+export const GroupMemberStatusSchema = z.enum(['active', 'pending', 'inactive']);
+
+export const GroupMemberManagementItemSchema = z
+  .object({
+    memberId: UuidSchema,
+    groupId: UuidSchema,
+    userId: UuidSchema.nullable(),
+    displayName: z.string(),
+    role: z.enum(['admin', 'member']),
+    isGuest: z.boolean(),
+    isActive: z.boolean(),
+    status: GroupMemberStatusSchema,
+    avatarUrl: z.string().nullable(),
+    netBalanceIdr: SignedIdrSchema,
+    joinedAt: z.string(),
+    leftAt: z.string().nullable(),
+  })
+  .openapi('GroupMemberManagementItem');
+
+export const GroupMembersManagementResponseSchema = z
+  .object({
+    groupId: UuidSchema,
+    members: z.array(GroupMemberManagementItemSchema),
+  })
+  .openapi('GroupMembersManagementResponse');
+
+export const RemoveGroupMemberResponseSchema = z
+  .object({
+    memberId: UuidSchema,
+    action: z.enum(['deleted', 'deactivated']),
+  })
+  .openapi('RemoveGroupMemberResponse');
+
+export const DeleteGroupResponseSchema = z
+  .object({
+    deleted: z.literal(true),
+    groupId: UuidSchema,
+    deletedAt: z.string(),
+  })
+  .openapi('DeleteGroupResponse');
+
 export const GroupBalancesResponseSchema = z
   .object({
     groupId: UuidSchema,

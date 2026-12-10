@@ -9,6 +9,7 @@ struct WalletsView: View {
     @State private var showAddSheet = false
     @State private var editingWallet: WalletDTO?
     @State private var showTransferSheet = false
+    @State private var showGoalsTracker = false
     @State private var walletToArchive: WalletDTO?
     @State private var selectedPersonalTx: TransactionDTO?
     @State private var selectedGroupSplitTx: TransactionDTO?
@@ -268,6 +269,9 @@ struct WalletsView: View {
                     )
                 )
             }
+            .navigationDestination(isPresented: $showGoalsTracker) {
+                GoalsTrackerView()
+            }
         }
     }
 
@@ -348,12 +352,13 @@ struct WalletsView: View {
                 showAddSheet = true
             }
 
-            KosFlowQuickActionButton(
-                title: "Transfer",
-                systemImage: "arrow.left.arrow.right",
-                isDisabled: activeWallets.count < 2
-            ) {
-                showTransferSheet = true
+            if activeWallets.count >= 2 {
+                KosFlowQuickActionButton(
+                    title: "Transfer",
+                    systemImage: "arrow.left.arrow.right"
+                ) {
+                    showTransferSheet = true
+                }
             }
 
             KosFlowQuickActionButton(
@@ -369,8 +374,9 @@ struct WalletsView: View {
     // MARK: - Tabungan & Target Quick Access
 
     private var goalsEntryCard: some View {
-        NavigationLink {
-            GoalsTrackerView()
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showGoalsTracker = true
         } label: {
             HStack(spacing: 12) {
                 ZStack {
@@ -386,7 +392,7 @@ struct WalletsView: View {
                     Text("Tabungan & Target")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(KosFlowColors.textPrimary)
-                    Text("Pantau akumulasi pos tabungan & target finansial")
+                    Text("Pantau akumulasi tabungan & target")
                         .font(.system(size: 12))
                         .foregroundStyle(KosFlowColors.textSecondary)
                         .lineLimit(1)

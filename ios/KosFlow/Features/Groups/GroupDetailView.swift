@@ -17,7 +17,11 @@ struct GroupDetailView: View {
     @State private var prefilledSettlementDebt: SimplifiedDebtDTO?
     @State private var showGuestSheet = false
     @State private var showInviteQRSheet = false
+    @State private var showManageMembersSheet = false
     @State private var showLeaveAlert = false
+    @State private var showDeleteGroupAlert = false
+    @State private var showDeleteGroupFinalConfirm = false
+    @State private var isDeletingGroup = false
     @State private var settlementToReject: GroupSettlementItemDTO?
     @State private var copiedInvite = false
     @State private var isConfirmingId: String?
@@ -39,6 +43,12 @@ struct GroupDetailView: View {
 
     private var myMemberId: String? {
         myMemberBalance?.memberId
+    }
+
+    private var isCurrentUserAdmin: Bool {
+        guard let uid = session.userId else { return false }
+        if uid == group.createdByUserId { return true }
+        return viewModel.managedMembers.first(where: { $0.userId == uid && $0.isActive })?.role == .admin
     }
 
     private var totalGroupSplitIdr: Int64 {
@@ -123,6 +133,15 @@ struct GroupDetailView: View {
                         Label("Tampilkan QR Undangan", systemImage: "qrcode")
                     }
 
+                    if isCurrentUserAdmin {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showManageMembersSheet = true
+                        } label: {
+                            Label("Kelola Anggota", systemImage: "person.2.badge.gearshape")
+                        }
+                    }
+
                     Divider()
 
                     Button(role: .destructive) {
@@ -130,6 +149,15 @@ struct GroupDetailView: View {
                         showLeaveAlert = true
                     } label: {
                         Label("Keluar dari Grup", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+
+                    if isCurrentUserAdmin {
+                        Button(role: .destructive) {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            showDeleteGroupAlert = true
+                        } label: {
+                            Label("Hapus Grup", systemImage: "trash")
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -176,6 +204,14 @@ struct GroupDetailView: View {
         .sheet(isPresented: $showInviteQRSheet) {
             GroupInviteQRSheet(group: group)
         }
+        .sheet(isPresented: $showManageMembersSheet) {
+            ManageGroupMembersSheet(
+                viewModel: viewModel,
+                currentUserId: session.userId,
+                createdByUserId: group.createdByUserId,
+                isBalanceHidden: isBalanceHidden
+            )
+        }
         .sheet(item: $settlementToReject) { item in
             RejectSettlementSheet(
                 fromDisplayName: item.fromDisplayName,
@@ -208,6 +244,41 @@ struct GroupDetailView: View {
             }
         } message: {
             Text("Anda hanya dapat keluar dari grup jika saldo bersih Anda tepat Rp0.")
+        }
+        .alert("Hapus Grup?", isPresented: $showDeleteGroupAlert) {
+            Button("Batal", role: .cancel) {}
+            Button("Lanjutkan", role: .destructive) {
+                showDeleteGroupFinalConfirm = true
+            }
+        } message: {
+            Text("Hapus grup \(group.name)? Grup akan dihapus permanen untuk semua anggota. Hanya tersedia jika semua saldo sudah Rp0.")
+        }
+        .alert("Konfirmasi Akhir Hapus Grup", isPresented: $showDeleteGroupFinalConfirm) {
+            Button("Batal", role: .cancel) {}
+            Button("Ya, Hapus Grup", role: .destructive) {
+                Task {
+                    isDeletingGroup = true
+                    let deleted = await viewModel.deleteGroup()
+                    isDeletingGroup = false
+                    if deleted {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        onGroupLeft()
+                        feedbackCenter.showSuccess(
+                            title: "Grup Dihapus",
+                            message: "Grup \(group.name) berhasil dihapus untuk semua anggota."
+                        )
+                        dismiss()
+                    } else {
+                        UINotificationFeedbackGenerator().notificationOccurred(.error)
+                        feedbackCenter.showError(
+                            title: "Tidak Dapat Menghapus Grup",
+                            message: viewModel.errorMessage ?? "Pastikan seluruh saldo anggota sudah Rp0."
+                        )
+                    }
+                }
+            }
+        } message: {
+            Text("Tindakan ini tidak dapat dibatalkan. Catatan transaksi pribadi pada dompet tiap anggota tetap aman tersimpan.")
         }
     }
 
@@ -685,9 +756,25 @@ struct GroupDetailView: View {
 
     private var memberBalancesCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Saldo Anggota (\(activeMembers.count))")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(KosFlowColors.textPrimary)
+            HStack {
+                Text("Saldo Anggota (\(activeMembers.count))")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+
+                Spacer()
+
+                if isCurrentUserAdmin {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showManageMembersSheet = true
+                    } label: {
+                        Text("Kelola")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(KosFlowColors.accentPrimary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
 
             if activeMembers.isEmpty {
                 Text("Belum ada data anggota.")
@@ -1555,6 +1642,234 @@ struct AddGuestMemberSheet: View {
                     .foregroundStyle(KosFlowColors.textSecondary)
             }
             .kosFlowCard(radius: 20, padding: 18)
+        }
+    }
+}
+
+// MARK: - Manage Group Members Sheet (Admin Only)
+
+struct ManageGroupMembersSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var feedbackCenter: KosFlowFeedbackCenter
+    let viewModel: GroupDetailViewModel
+    let currentUserId: String?
+    let createdByUserId: String
+    let isBalanceHidden: Bool
+
+    @State private var isLoadingMembers = true
+    @State private var sheetError: String?
+    @State private var memberToRemove: GroupMemberManagementDTO?
+    @State private var removingMemberId: String?
+
+    private var pendingMembers: [GroupMemberManagementDTO] {
+        viewModel.managedMembers.filter { $0.status == .pending }
+    }
+
+    private var activeMembers: [GroupMemberManagementDTO] {
+        viewModel.managedMembers.filter { $0.status == .active }
+    }
+
+    private var inactiveMembers: [GroupMemberManagementDTO] {
+        viewModel.managedMembers.filter { $0.status == .inactive }
+    }
+
+    var body: some View {
+        KosFlowSheetScaffold(
+            title: "Kelola Anggota",
+            onClose: { dismiss() },
+            errorMessage: sheetError
+        ) {
+            if isLoadingMembers && viewModel.managedMembers.isEmpty {
+                KosFlowSkeletonCard(height: 110)
+                KosFlowSkeletonCard(height: 140)
+            } else {
+                if !pendingMembers.isEmpty {
+                    memberSection(
+                        title: "Menunggu Persetujuan (\(pendingMembers.count))",
+                        members: pendingMembers,
+                        emptyText: nil
+                    )
+                }
+
+                memberSection(
+                    title: "Anggota Aktif (\(activeMembers.count))",
+                    members: activeMembers,
+                    emptyText: "Belum ada anggota aktif."
+                )
+
+                if !inactiveMembers.isEmpty {
+                    memberSection(
+                        title: "Tidak Aktif / Keluar (\(inactiveMembers.count))",
+                        members: inactiveMembers,
+                        emptyText: nil
+                    )
+                }
+            }
+        }
+        .task {
+            isLoadingMembers = true
+            sheetError = await viewModel.loadManagedMembers()
+            isLoadingMembers = false
+        }
+        .alert(
+            "Hapus \(memberToRemove?.displayName ?? "Anggota")?",
+            isPresented: Binding(
+                get: { memberToRemove != nil },
+                set: { if !$0 { memberToRemove = nil } }
+            )
+        ) {
+            Button("Batal", role: .cancel) {
+                memberToRemove = nil
+            }
+            Button("Hapus", role: .destructive) {
+                guard let target = memberToRemove else { return }
+                memberToRemove = nil
+                Task {
+                    await performRemove(target)
+                }
+            }
+        } message: {
+            Text("Anggota hanya dapat dihapus jika saldo bersihnya tepat Rp0 dan tidak memiliki pelunasan pending.")
+        }
+    }
+
+    @ViewBuilder
+    private func memberSection(
+        title: String,
+        members: [GroupMemberManagementDTO],
+        emptyText: String?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(KosFlowColors.textSecondary)
+
+            if members.isEmpty, let emptyText {
+                Text(emptyText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                        memberRow(member)
+
+                        if index < members.count - 1 {
+                            KosFlowFieldDivider()
+                                .padding(.leading, 50)
+                        }
+                    }
+                }
+            }
+        }
+        .kosFlowCard(radius: 20, padding: 16)
+    }
+
+    private func memberRow(_ member: GroupMemberManagementDTO) -> some View {
+        let isSelf = member.userId != nil && member.userId == currentUserId
+        let isAdmin = member.role == .admin || member.userId == createdByUserId
+        let isRemoving = removingMemberId == member.memberId
+
+        return HStack(spacing: 12) {
+            KosFlowAvatarBadge(
+                name: member.displayName,
+                avatarUrl: member.avatarUrl,
+                size: 38
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(member.displayName)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .lineLimit(1)
+
+                    if isAdmin {
+                        rolePill("Admin", tint: KosFlowColors.accentPrimary)
+                    } else if member.isGuest {
+                        rolePill("Guest", tint: KosFlowColors.textSecondary)
+                    } else if member.status == .inactive {
+                        rolePill("Nonaktif", tint: KosFlowColors.textSecondary)
+                    } else if member.status == .pending {
+                        rolePill("Pending", tint: KosFlowColors.semanticWarning)
+                    }
+                }
+
+                Text(formattedBalance(member.netBalanceIdr))
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(balanceTint(member.netBalanceIdr))
+            }
+
+            Spacer()
+
+            if !isSelf {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    sheetError = nil
+                    memberToRemove = member
+                } label: {
+                    Group {
+                        if isRemoving {
+                            ProgressView()
+                                .tint(KosFlowColors.semanticDanger)
+                        } else {
+                            Image(systemName: "trash")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.semanticDanger)
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                    .background(KosFlowColors.semanticDanger.opacity(0.10))
+                    .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isRemoving)
+                .accessibilityLabel("Hapus \(member.displayName)")
+            }
+        }
+    }
+
+    private func rolePill(_ title: String, tint: Color) -> some View {
+        Text(title)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(tint.opacity(0.12))
+            .clipShape(Capsule())
+    }
+
+    private func formattedBalance(_ netBalance: Int64) -> String {
+        if netBalance > 0 {
+            return "Piutang " + RupiahFormatter.signedString(from: netBalance, isPositive: true, hidden: isBalanceHidden)
+        } else if netBalance < 0 {
+            return "Utang " + RupiahFormatter.signedString(from: -netBalance, isPositive: false, hidden: isBalanceHidden)
+        }
+        return "Saldo " + RupiahFormatter.string(from: 0, hidden: isBalanceHidden)
+    }
+
+    private func balanceTint(_ netBalance: Int64) -> Color {
+        if netBalance > 0 { return KosFlowColors.accentPrimary }
+        if netBalance < 0 { return KosFlowColors.semanticDanger }
+        return KosFlowColors.textSecondary
+    }
+
+    private func performRemove(_ member: GroupMemberManagementDTO) async {
+        removingMemberId = member.memberId
+        sheetError = nil
+        let result = await viewModel.removeMember(memberId: member.memberId)
+        removingMemberId = nil
+
+        if result.removed {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            feedbackCenter.showSuccess(
+                title: "Anggota Diperbarui",
+                message: "\(member.displayName) berhasil dihapus dari grup."
+            )
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            sheetError = result.errorMessage ?? "Tidak dapat menghapus anggota saat ini."
         }
     }
 }

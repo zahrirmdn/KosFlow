@@ -465,6 +465,44 @@ struct GroupBalancesResponse: Codable, Sendable {
     let simplifiedDebts: [SimplifiedDebtDTO]
 }
 
+enum GroupMemberStatus: String, Codable, Sendable {
+    case active
+    case pending
+    case inactive
+}
+
+struct GroupMemberManagementDTO: Codable, Sendable, Identifiable, Hashable {
+    var id: String { memberId }
+    let memberId: String
+    let groupId: String
+    let userId: String?
+    let displayName: String
+    let role: GroupMemberRole
+    let isGuest: Bool
+    let isActive: Bool
+    let status: GroupMemberStatus
+    let avatarUrl: String?
+    let netBalanceIdr: Int64
+    let joinedAt: String
+    let leftAt: String?
+}
+
+struct GroupMembersManagementResponse: Codable, Sendable {
+    let groupId: String
+    let members: [GroupMemberManagementDTO]
+}
+
+struct RemoveGroupMemberResponse: Codable, Sendable {
+    let memberId: String
+    let action: String
+}
+
+struct DeleteGroupResponse: Codable, Sendable {
+    let deleted: Bool
+    let groupId: String
+    let deletedAt: String
+}
+
 // MARK: - Settlements
 
 enum SettlementStatus: String, Codable, Sendable {

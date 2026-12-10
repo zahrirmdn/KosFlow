@@ -80,6 +80,7 @@ final class GroupsViewModel {
 final class GroupDetailViewModel {
     let group: GroupDTO
     var balances: GroupBalancesResponse?
+    var managedMembers: [GroupMemberManagementDTO] = []
     var settlements: [GroupSettlementItemDTO] = []
     var groupTransactions: [TransactionDTO] = []
     var transactionDetailsById: [String: TransactionDetailResponse] = [:]
@@ -262,6 +263,39 @@ final class GroupDetailViewModel {
         errorMessage = nil
         do {
             _ = try await APIClient.shared.leaveGroup(groupId: group.id)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func loadManagedMembers() async -> String? {
+        do {
+            managedMembers = try await APIClient.shared.fetchGroupMembers(groupId: group.id)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func removeMember(memberId: String) async -> (removed: Bool, errorMessage: String?) {
+        do {
+            _ = try await APIClient.shared.removeGroupMember(groupId: group.id, memberId: memberId)
+            await load()
+            _ = await loadManagedMembers()
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
+            return (true, nil)
+        } catch {
+            return (false, error.localizedDescription)
+        }
+    }
+
+    func deleteGroup() async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await APIClient.shared.deleteGroup(groupId: group.id)
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             return true
         } catch {
             errorMessage = error.localizedDescription

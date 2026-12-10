@@ -263,6 +263,28 @@ final class APIClient: Sendable {
         return response.membership
     }
 
+    func fetchGroupMembers(groupId: String) async throws -> [GroupMemberManagementDTO] {
+        let response: GroupMembersManagementResponse = try await request(
+            method: "GET",
+            path: "/groups/\(groupId)/members"
+        )
+        return response.members
+    }
+
+    func removeGroupMember(groupId: String, memberId: String) async throws -> RemoveGroupMemberResponse {
+        try await request(
+            method: "DELETE",
+            path: "/groups/\(groupId)/members/\(memberId)"
+        )
+    }
+
+    func deleteGroup(groupId: String) async throws -> DeleteGroupResponse {
+        try await request(
+            method: "DELETE",
+            path: "/groups/\(groupId)"
+        )
+    }
+
     // MARK: - Settlements Endpoints
 
     func fetchGroupSettlements(groupId: String) async throws -> [GroupSettlementItemDTO] {

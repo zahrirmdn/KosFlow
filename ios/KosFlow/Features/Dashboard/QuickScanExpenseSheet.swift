@@ -491,49 +491,49 @@ struct QuickScanExpenseSheet: View {
     }
 
     private var reviewHeaderBar: some View {
-        HStack {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                retakePhoto()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "camera")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("Foto Ulang")
-                        .font(.system(size: 13.5, weight: .semibold))
-                }
-                .foregroundStyle(KosFlowColors.accentPrimary)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
+        ZStack {
             Text("Konfirmasi")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(KosFlowColors.textPrimary)
                 .lineLimit(1)
 
-            Spacer()
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                dismiss()
-            } label: {
-                Text("Tutup")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(KosFlowColors.textSecondary)
+            HStack {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    retakePhoto()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "camera")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("Foto Ulang")
+                            .font(.system(size: 13.5, weight: .semibold))
+                    }
+                    .foregroundStyle(KosFlowColors.accentPrimary)
                     .padding(.horizontal, 12)
                     .frame(height: 36)
-                    .background(
-                        Capsule()
-                            .fill(KosFlowColors.bgCard)
-                            .overlay(Capsule().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
-                    )
+                    .background(Capsule().fill(KosFlowColors.accentPrimary.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    dismiss()
+                } label: {
+                    Text("Tutup")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(
+                            Capsule()
+                                .fill(KosFlowColors.bgCard)
+                                .overlay(Capsule().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
+                        )
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, KosFlowMetrics.screenPadding)
         .padding(.top, 12)
@@ -665,44 +665,59 @@ struct QuickScanExpenseSheet: View {
                     }
                 }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(availableCategories) { category in
-                            let isSelected = selectedCategoryName == category.name
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                    selectedCategoryId = category.categoryId
-                                    selectedCategoryName = category.name
-                                    isSuggestedCategory = false
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(availableCategories) { category in
+                                let isSelected = selectedCategoryName == category.name
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                        selectedCategoryId = category.categoryId
+                                        selectedCategoryName = category.name
+                                        isSuggestedCategory = false
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: category.icon)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                        Text(category.name)
+                                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 36)
+                                    .background(
+                                        Capsule()
+                                            .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
+                                            .overlay(
+                                                Capsule()
+                                                    .stroke(
+                                                        isSelected ? Color.clear : KosFlowColors.borderSubtle,
+                                                        lineWidth: 1
+                                                    )
+                                            )
+                                    )
                                 }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: category.icon)
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                    Text(category.name)
-                                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                                        .lineLimit(1)
-                                }
-                                .foregroundStyle(isSelected ? Color.white : KosFlowColors.textPrimary)
-                                .padding(.horizontal, 12)
-                                .frame(height: 36)
-                                .background(
-                                    Capsule()
-                                        .fill(isSelected ? KosFlowColors.accentPrimary : KosFlowColors.bgInset)
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(
-                                                    isSelected ? Color.clear : KosFlowColors.borderSubtle,
-                                                    lineWidth: 1
-                                                )
-                                        )
-                                )
+                                .buttonStyle(.plain)
+                                .id(category.name)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .onAppear {
+                        if let selectedCategoryName {
+                            scrollProxy.scrollTo(selectedCategoryName, anchor: .center)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .onChange(of: selectedCategoryName) { _, newValue in
+                        if let newValue {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scrollProxy.scrollTo(newValue, anchor: .center)
+                            }
+                        }
+                    }
                 }
             }
 

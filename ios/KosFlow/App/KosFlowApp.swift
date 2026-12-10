@@ -27,7 +27,8 @@ struct KosFlowApp: App {
                 if session.isAuthenticated && biometricLock.isLocked {
                     BiometricLockView(
                         lockManager: biometricLock,
-                        userName: session.userName
+                        userName: session.userName,
+                        canAutoPrompt: !showSplash
                     )
                     .transition(.opacity)
                     .zIndex(99)

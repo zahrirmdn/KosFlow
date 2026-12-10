@@ -4,8 +4,11 @@ import UIKit
 
 struct BiometricLockView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var lockManager: BiometricLockManager
     var userName: String? = nil
+    var canAutoPrompt: Bool = true
+    @State private var didAutoPromptForCurrentLock = false
 
     private var greetingEyebrow: String {
         let trimmed = (userName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -32,10 +35,10 @@ struct BiometricLockView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let hasError = lockManager.lastAuthError != nil
+            let showFailureControls = lockManager.hasFailedBiometricAttempt || lockManager.lastAuthError != nil
             let logoSize: CGFloat = 126
             let logoToEyebrowSpacing: CGFloat = 42
-            let washBodyHeight = max(230, geometry.size.height - (hasError ? 430 : 374))
+            let washBodyHeight = max(230, geometry.size.height - (showFailureControls ? 430 : 326))
 
             ZStack(alignment: .top) {
                 KosFlowColors.bgCanvas
@@ -107,9 +110,9 @@ struct BiometricLockView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 24)
-                    .padding(.bottom, hasError ? 18 : 34)
+                    .padding(.bottom, showFailureControls ? 18 : 34)
 
-                    // 3. Soft Error Pill
+                    // 3. Soft Error Pill (muncul hanya setelah gagal verifikasi)
                     if let error = lockManager.lastAuthError {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.circle.fill")
@@ -174,31 +177,34 @@ struct BiometricLockView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task {
-                                _ = await lockManager.unlockWithPasscode()
+                        if showFailureControls {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                Task {
+                                    _ = await lockManager.unlockWithPasscode()
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "key.fill")
+                                        .font(.system(size: 15, weight: .semibold))
+                                    Text("Gunakan Kode Sandi iPhone")
+                                        .font(.system(size: 16, weight: .semibold))
+                                }
+                                .foregroundStyle(KosFlowColors.textPrimary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 54)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(KosFlowColors.bgCard)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                                        )
+                                )
                             }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "key.fill")
-                                    .font(.system(size: 15, weight: .semibold))
-                                Text("Gunakan Kode Sandi iPhone")
-                                    .font(.system(size: 16, weight: .semibold))
-                            }
-                            .foregroundStyle(KosFlowColors.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 54)
-                            .background(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(KosFlowColors.bgCard)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
-                                    )
-                            )
+                            .buttonStyle(.plain)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
                         }
-                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 24)
                     .padding(.bottom, 24)
@@ -207,8 +213,16 @@ struct BiometricLockView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: lockManager.lastAuthError)
-        .task {
+        .animation(.easeInOut(duration: 0.25), value: lockManager.hasFailedBiometricAttempt)
+        .task(id: canAutoPrompt && scenePhase == .active) {
+            guard canAutoPrompt, scenePhase == .active, !didAutoPromptForCurrentLock else { return }
+            didAutoPromptForCurrentLock = true
             _ = await lockManager.unlock()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                didAutoPromptForCurrentLock = false
+            }
         }
     }
 }

@@ -70,8 +70,7 @@ struct StackedWalletPocketView: View {
                             isPeeking: isPeeking
                         )
                     }
-                    .buttonStyle(.borderless)
-                    .allowsHitTesting(!isFront || peekingCardId != nil)
+                    .buttonStyle(WalletCardButtonStyle(isInteractive: !isFront || peekingCardId != nil))
                     .padding(.horizontal, horizontalInset)
                     .padding(.bottom, bottomPadding)
                     .zIndex(Double(orderedVisibleCards.count - depthIndex))
@@ -88,8 +87,10 @@ struct StackedWalletPocketView: View {
                 if let activeWallet {
                     foregroundLeatherPocket(activeWallet: activeWallet)
                         .zIndex(Double(orderedVisibleCards.count + 5))
+                        .contentShape(WalletPocketShape())
                         .onTapGesture {
                             if peekingCardId != nil {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
                                     peekingCardId = nil
                                 }
@@ -384,5 +385,15 @@ struct StackedWalletPocketView: View {
                 }
             }
         }
+    }
+}
+
+private struct WalletCardButtonStyle: ButtonStyle {
+    let isInteractive: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(isInteractive && configuration.isPressed ? 0.99 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }

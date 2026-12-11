@@ -61,6 +61,7 @@ Status kode standar:
 | `GET` | `/api/v1/transactions` | Bearer JWT (Owner) | Riwayat transaksi user (filter `type`, `walletId`, `groupId`, `limit`, `offset`, `deletedAt IS NULL`) |
 | `POST` | `/api/v1/transactions` | Bearer JWT (Owner) | Catat `income`, `expense`, `transfer`, `group_split`, atau transaksi Apple Shortcut |
 | `GET` | `/api/v1/transactions/:id` | Bearer JWT (Owner / Group Member) | Detail lengkap transaksi beserta item, split, dan rekening tujuan pentalang |
+| `PATCH` | `/api/v1/transactions/:id` | Bearer JWT (Owner / Group Admin) | Perbarui nominal, dompet, tanggal, catatan, rincian item, dan hitung ulang `expense_splits` secara ACID (`409` jika split sudah ada pelunasan) |
 | `DELETE` | `/api/v1/transactions/:id` | Bearer JWT (Owner / Group Admin) | Soft-delete transaksi + pembalikan saldo dompet, `expense_splits`, `bill_payments`, dan `goal_contributions` secara ACID (`409` jika split sudah ada pelunasan) |
 | `GET` | `/api/v1/dashboard/summary` | Bearer JWT (Owner) | Ringkasan siklus gajian (`?month=YYYY-MM`): total saldo dompet, pemasukan, beban pribadi (`personalShareIdr`), `monthlyBudgetLimitIdr` & `monthlyPersonalBurdenActualIdr` (`expense + bill + debt`), cashflow bersih, total piutang, total utang |
 

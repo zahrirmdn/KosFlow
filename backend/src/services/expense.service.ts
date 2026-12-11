@@ -1096,6 +1096,12 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
     payerUser?.paymentAccountInfo
   );
 
+  const hasSettled = splitRows.some((s) => s.paidAmountIdr > 0 || s.status !== 'unpaid');
+  const canManage =
+    (tx.userId === viewerUserId || viewerIsGroupAdmin) &&
+    (tx.type as string) !== 'settlement' &&
+    !hasSettled;
+
   return {
     transaction: {
       id: tx.id,
@@ -1145,11 +1151,423 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
       status: split.status,
     })),
     viewerMemberId,
-    canDelete:
-      (tx.userId === viewerUserId || viewerIsGroupAdmin) &&
-      (tx.type as string) !== 'settlement' &&
-      !splitRows.some((s) => s.paidAmountIdr > 0 || s.status !== 'unpaid'),
+    canDelete: canManage,
+    canEdit: canManage,
   };
+}
+
+// ============================================================================
+// Edit / Update Transaction with ACID Reversal & Split Recalculation
+// ============================================================================
+
+export function assertTransactionSplitsEditable(
+  splits: Array<{ paidAmountIdr: number; status: 'unpaid' | 'partial' | 'settled' }>
+): void {
+  const hasSettledSplit = splits.some(
+    (s) => s.paidAmountIdr > 0 || s.status !== 'unpaid'
+  );
+  if (hasSettledSplit) {
+    throw new AppError(
+      409,
+      'TransactionHasSettlements',
+      'Transaksi patungan sudah memiliki pelunasan dan tidak dapat diubah'
+    );
+  }
+}
+
+export function computeWalletBalanceUpdateDeltas(input: {
+  txType: 'income' | 'expense' | 'transfer' | 'group_split';
+  oldWalletId: string;
+  newWalletId: string;
+  oldToWalletId?: string | null;
+  newToWalletId?: string | null;
+  oldAmountIdr: number;
+  newAmountIdr: number;
+}): Map<string, number> {
+  const deltas = new Map<string, number>();
+  const addDelta = (walletId: string, amount: number) => {
+    if (amount === 0) return;
+    deltas.set(walletId, (deltas.get(walletId) ?? 0) + amount);
+  };
+
+  const reversal = computeWalletBalanceReversal(input.txType, input.oldAmountIdr);
+  addDelta(input.oldWalletId, reversal.sourceDeltaIdr);
+  if (input.txType === 'transfer' && input.oldToWalletId) {
+    addDelta(input.oldToWalletId, reversal.targetDeltaIdr);
+  }
+
+  switch (input.txType) {
+    case 'expense':
+    case 'group_split':
+      addDelta(input.newWalletId, -input.newAmountIdr);
+      break;
+    case 'income':
+      addDelta(input.newWalletId, input.newAmountIdr);
+      break;
+    case 'transfer':
+      addDelta(input.newWalletId, -input.newAmountIdr);
+      if (input.newToWalletId) {
+        addDelta(input.newToWalletId, input.newAmountIdr);
+      }
+      break;
+  }
+
+  for (const [walletId, delta] of deltas.entries()) {
+    if (delta === 0) {
+      deltas.delete(walletId);
+    }
+  }
+  return deltas;
+}
+
+export interface UpdateTransactionInput {
+  walletId?: string;
+  toWalletId?: string | null;
+  categoryId?: string | null;
+  totalAmountIdr?: number;
+  note?: string | null;
+  receiptUrl?: string | null;
+  occurredAt?: Date;
+  splitMethod?: 'equal' | 'exact';
+  participantMemberIds?: string[];
+  exactAllocations?: Array<{ memberId: string; amountIdr: number }>;
+  items?: SplitItemInput[] | null;
+}
+
+export async function updateTransaction(
+  transactionId: string,
+  actorUserId: string,
+  input: UpdateTransactionInput
+) {
+  return db.transaction(async (tx) => {
+    const [txRow] = await tx
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.id, transactionId), isNull(transactions.deletedAt)))
+      .for('update')
+      .limit(1);
+
+    if (!txRow) {
+      throw new AppError(404, 'TransactionNotFound', 'Catatan transaksi tidak ditemukan.');
+    }
+
+    if ((txRow.type as string) === 'settlement') {
+      throw new AppError(
+        409,
+        'SettlementEditNotAllowed',
+        'Transaksi pelunasan dikelola melalui alur settlement dan tidak dapat diubah.'
+      );
+    }
+
+    if (txRow.userId !== actorUserId) {
+      if (!txRow.groupId) {
+        throw new AppError(403, 'Forbidden', 'Anda tidak memiliki izin mengubah transaksi ini.');
+      }
+
+      const [adminMembership] = await tx
+        .select({ id: groupMembers.id })
+        .from(groupMembers)
+        .where(
+          and(
+            eq(groupMembers.groupId, txRow.groupId),
+            eq(groupMembers.userId, actorUserId),
+            eq(groupMembers.isActive, true),
+            eq(groupMembers.role, 'admin')
+          )
+        )
+        .limit(1);
+
+      if (!adminMembership) {
+        throw new AppError(
+          403,
+          'Forbidden',
+          'Hanya pemilik transaksi atau Admin grup yang dapat mengubah transaksi ini.'
+        );
+      }
+    }
+
+    const oldSplits = await tx
+      .select()
+      .from(expenseSplits)
+      .where(eq(expenseSplits.transactionId, txRow.id))
+      .for('update');
+
+    assertTransactionSplitsEditable(oldSplits);
+
+    const nextAmountIdr = input.totalAmountIdr ?? txRow.totalAmountIdr;
+    assertPositiveSafeInt(nextAmountIdr, 'totalAmountIdr');
+
+    const nextWalletId = input.walletId ?? txRow.walletId;
+    const nextToWalletId =
+      txRow.type === 'transfer'
+        ? (input.toWalletId !== undefined ? input.toWalletId : txRow.toWalletId)
+        : null;
+
+    if (txRow.type === 'transfer') {
+      if (!nextToWalletId) {
+        throw new AppError(400, 'DestinationWalletRequired', 'Dompet tujuan transfer wajib diisi.');
+      }
+      if (nextToWalletId === nextWalletId) {
+        throw new AppError(400, 'SameWalletTransfer', 'Dompet tujuan tidak boleh sama dengan dompet asal.');
+      }
+    }
+
+    const nextCategoryId = input.categoryId !== undefined ? input.categoryId : txRow.categoryId;
+    if (nextCategoryId) {
+      const [cat] = await tx
+        .select({ id: categories.id, userId: categories.userId })
+        .from(categories)
+        .where(eq(categories.id, nextCategoryId))
+        .limit(1);
+      if (!cat || (cat.userId !== null && cat.userId !== txRow.userId)) {
+        throw new AppError(404, 'CategoryNotFound', 'Kategori tidak ditemukan.');
+      }
+    }
+
+    // Lock all involved wallets in deterministic UUID order
+    const walletIdsSet = new Set<string>([txRow.walletId, nextWalletId]);
+    if (txRow.toWalletId) walletIdsSet.add(txRow.toWalletId);
+    if (nextToWalletId) walletIdsSet.add(nextToWalletId);
+    const sortedWalletIds = Array.from(walletIdsSet).sort();
+
+    const lockedWalletsById = new Map<string, typeof wallets.$inferSelect>();
+    for (const wId of sortedWalletIds) {
+      const [locked] = await tx
+        .select()
+        .from(wallets)
+        .where(eq(wallets.id, wId))
+        .for('update')
+        .limit(1);
+      if (locked) {
+        lockedWalletsById.set(wId, locked);
+      }
+    }
+
+    const nextSourceWallet = lockedWalletsById.get(nextWalletId);
+    if (!nextSourceWallet || nextSourceWallet.userId !== txRow.userId || nextSourceWallet.isArchived) {
+      throw new AppError(404, 'WalletNotFound', 'Dompet transaksi tidak ditemukan atau sudah diarsipkan.');
+    }
+
+    if (txRow.type === 'transfer' && nextToWalletId) {
+      const nextTargetWallet = lockedWalletsById.get(nextToWalletId);
+      if (!nextTargetWallet || nextTargetWallet.userId !== txRow.userId || nextTargetWallet.isArchived) {
+        throw new AppError(404, 'DestinationWalletNotFound', 'Dompet tujuan tidak ditemukan.');
+      }
+    }
+
+    const balanceDeltas = computeWalletBalanceUpdateDeltas({
+      txType: txRow.type,
+      oldWalletId: txRow.walletId,
+      newWalletId: nextWalletId,
+      oldToWalletId: txRow.toWalletId,
+      newToWalletId: nextToWalletId,
+      oldAmountIdr: txRow.totalAmountIdr,
+      newAmountIdr: nextAmountIdr,
+    });
+
+    const now = new Date();
+    const updatedBalances = new Map<string, number>();
+    for (const [wId, walletRow] of lockedWalletsById.entries()) {
+      const delta = balanceDeltas.get(wId) ?? 0;
+      if (delta !== 0) {
+        const nextBalance = walletRow.balanceIdr + delta;
+        await tx
+          .update(wallets)
+          .set({ balanceIdr: nextBalance, updatedAt: now })
+          .where(eq(wallets.id, wId));
+        updatedBalances.set(wId, nextBalance);
+      } else {
+        updatedBalances.set(wId, walletRow.balanceIdr);
+      }
+    }
+
+    const nextNote =
+      input.note !== undefined ? (input.note?.trim() ? input.note.trim() : null) : txRow.note;
+    const nextReceiptUrl =
+      input.receiptUrl !== undefined ? input.receiptUrl : txRow.receiptUrl;
+    const nextOccurredAt = input.occurredAt ?? txRow.occurredAt;
+
+    let nextPersonalShareIdr =
+      txRow.type === 'income' || txRow.type === 'transfer' ? 0 : nextAmountIdr;
+    let nextSplitsRows: typeof oldSplits = [];
+
+    if (txRow.type === 'group_split') {
+      if (!txRow.groupId) {
+        throw new AppError(400, 'GroupRequired', 'groupId tidak ditemukan pada transaksi patungan.');
+      }
+
+      const [existingPayerMember] = await tx
+        .select()
+        .from(groupMembers)
+        .where(
+          and(
+            eq(groupMembers.groupId, txRow.groupId),
+            eq(groupMembers.userId, txRow.userId),
+            eq(groupMembers.isActive, true)
+          )
+        )
+        .limit(1);
+
+      const payerMemberId =
+        existingPayerMember?.id ?? oldSplits[0]?.creditorMemberId ?? null;
+
+      if (!payerMemberId) {
+        throw new AppError(403, 'NotGroupMember', 'Pentalang transaksi bukan anggota aktif grup.');
+      }
+
+      let resolvedItems: SplitItemInput[];
+      if (input.items === null) {
+        resolvedItems = [];
+      } else if (input.items !== undefined) {
+        resolvedItems = input.items;
+      } else {
+        const existingItems = await tx
+          .select()
+          .from(transactionItems)
+          .where(eq(transactionItems.transactionId, txRow.id))
+          .orderBy(asc(transactionItems.sortOrder), asc(transactionItems.createdAt));
+        resolvedItems = existingItems.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+          unitPriceIdr: item.unitPriceIdr,
+          subtotalIdr: item.subtotalIdr,
+          assignedMemberId: item.assignedMemberId,
+        }));
+      }
+
+      const resolvedSplitMethod: 'equal' | 'exact' =
+        input.splitMethod ?? (input.exactAllocations ? 'exact' : 'equal');
+
+      let equalParticipants = input.participantMemberIds;
+      if (resolvedSplitMethod === 'equal' && (!equalParticipants || equalParticipants.length === 0)) {
+        const inferredSet = new Set<string>(oldSplits.map((s) => s.debtorMemberId));
+        if (txRow.personalShareIdr > 0) {
+          inferredSet.add(payerMemberId);
+        }
+        for (const item of resolvedItems) {
+          if (item.assignedMemberId) {
+            inferredSet.add(item.assignedMemberId);
+          }
+        }
+        if (inferredSet.size === 0) {
+          inferredSet.add(payerMemberId);
+        }
+        equalParticipants = Array.from(inferredSet);
+      }
+
+      const targetMemberIds =
+        resolvedSplitMethod === 'equal'
+          ? (equalParticipants ?? [payerMemberId])
+          : (input.exactAllocations ?? []).map((a) => a.memberId);
+
+      const assignedMemberIds = resolvedItems
+        .map((item) => item.assignedMemberId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+      const uniqueTargetIds = Array.from(new Set([...targetMemberIds, ...assignedMemberIds]));
+      if (uniqueTargetIds.length === 0) {
+        throw new AppError(400, 'EmptyParticipants', 'Minimal harus ada 1 peserta patungan.');
+      }
+
+      const validMembers = await tx
+        .select({ id: groupMembers.id })
+        .from(groupMembers)
+        .where(
+          and(
+            eq(groupMembers.groupId, txRow.groupId),
+            eq(groupMembers.isActive, true),
+            inArray(groupMembers.id, uniqueTargetIds)
+          )
+        );
+
+      if (validMembers.length !== uniqueTargetIds.length) {
+        throw new AppError(
+          400,
+          'InvalidGroupParticipants',
+          'Sebagian peserta atau penerima item bukan anggota aktif dari grup ini.'
+        );
+      }
+
+      const computed =
+        resolvedSplitMethod === 'equal'
+          ? resolvedItems.length > 0
+            ? computeItemizedSplits({
+                totalAmountIdr: nextAmountIdr,
+                payerMemberId,
+                participantMemberIds: equalParticipants!,
+                items: resolvedItems,
+              })
+            : computeSplits({
+                splitMethod: 'equal',
+                totalAmountIdr: nextAmountIdr,
+                payerMemberId,
+                participantMemberIds: equalParticipants!,
+              })
+          : computeSplits({
+              splitMethod: 'exact',
+              totalAmountIdr: nextAmountIdr,
+              payerMemberId,
+              exactAllocations: input.exactAllocations ?? [],
+            });
+
+      nextPersonalShareIdr = computed.personalShareIdr;
+
+      // Replace transaction items
+      await tx.delete(transactionItems).where(eq(transactionItems.transactionId, txRow.id));
+      if (resolvedItems.length > 0) {
+        await tx.insert(transactionItems).values(
+          resolvedItems.map((item, idx) => ({
+            transactionId: txRow.id,
+            name: item.name,
+            quantity: item.quantity,
+            unitPriceIdr: item.unitPriceIdr,
+            subtotalIdr: item.subtotalIdr,
+            assignedMemberId: item.assignedMemberId ?? null,
+            sortOrder: idx,
+          }))
+        );
+      }
+
+      // Replace unpaid splits
+      await tx.delete(expenseSplits).where(eq(expenseSplits.transactionId, txRow.id));
+      const splitsToInsert = computed.splits
+        .filter((s) => s.memberId !== payerMemberId && s.amountIdr > 0)
+        .map((s) => ({
+          transactionId: txRow.id,
+          groupId: txRow.groupId!,
+          creditorMemberId: payerMemberId,
+          debtorMemberId: s.memberId,
+          owedAmountIdr: s.amountIdr,
+          paidAmountIdr: 0,
+          status: 'unpaid' as const,
+        }));
+
+      if (splitsToInsert.length > 0) {
+        nextSplitsRows = await tx.insert(expenseSplits).values(splitsToInsert).returning();
+      }
+    }
+
+    const [updatedTx] = await tx
+      .update(transactions)
+      .set({
+        walletId: nextWalletId,
+        toWalletId: nextToWalletId,
+        categoryId: nextCategoryId,
+        totalAmountIdr: nextAmountIdr,
+        personalShareIdr: nextPersonalShareIdr,
+        note: nextNote,
+        receiptUrl: nextReceiptUrl,
+        occurredAt: nextOccurredAt,
+      })
+      .where(eq(transactions.id, txRow.id))
+      .returning();
+
+    return {
+      transaction: updatedTx!,
+      splits: nextSplitsRows,
+      walletBalanceIdr: updatedBalances.get(nextWalletId) ?? nextSourceWallet.balanceIdr,
+    };
+  });
 }
 
 // ============================================================================

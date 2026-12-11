@@ -215,8 +215,33 @@ export const TransactionDetailResponseSchema = z
     splits: z.array(TransactionSplitDetailDtoSchema),
     viewerMemberId: UuidSchema.nullable(),
     canDelete: z.boolean().optional(),
+    canEdit: z.boolean().optional(),
   })
   .openapi('TransactionDetailResponse');
+
+export const UpdateTransactionSchema = z
+  .object({
+    walletId: UuidSchema.optional(),
+    toWalletId: UuidSchema.nullable().optional(),
+    categoryId: UuidSchema.nullable().optional(),
+    totalAmountIdr: PositiveIdrSchema.optional(),
+    note: z.string().trim().max(500).nullable().optional(),
+    receiptUrl: z.string().url().max(1000).nullable().optional(),
+    occurredAt: z.string().datetime().optional(),
+    splitMethod: SplitMethodSchema.optional(),
+    participantMemberIds: z.array(UuidSchema).min(1).optional(),
+    exactAllocations: z.array(ExactAllocationSchema).min(1).optional(),
+    items: z.array(TransactionItemInputSchema).max(100).nullable().optional(),
+  })
+  .openapi('UpdateTransactionRequest');
+
+export const UpdateTransactionResponseSchema = z
+  .object({
+    transaction: TransactionDtoSchema,
+    splits: z.array(ExpenseSplitDtoSchema),
+    walletBalanceIdr: SignedIdrSchema,
+  })
+  .openapi('UpdateTransactionResponse');
 
 export const DeleteTransactionResponseSchema = z
   .object({

@@ -12,6 +12,7 @@ import {
   deleteTransaction,
   getSimplifiedGroupDebts,
   getTransactionDetail,
+  updateTransaction,
 } from '../services/expense.service.js';
 import { ErrorResponseSchema, SignedIdrSchema } from '../validators/common.validator.js';
 import {
@@ -24,6 +25,8 @@ import {
   TransactionDetailResponseSchema,
   TransactionDtoSchema,
   TransactionIdParamSchema,
+  UpdateTransactionResponseSchema,
+  UpdateTransactionSchema,
 } from '../validators/transactions.validator.js';
 
 function serializeTransaction(row: typeof transactions.$inferSelect) {
@@ -455,6 +458,82 @@ transactionsRoutes.openapi(getTransactionDetailRoute, async (c) => {
   const { id } = c.req.valid('param');
   const detail = await getTransactionDetail(id, userId);
   return c.json(detail, 200);
+});
+
+const updateTransactionRoute = createRoute({
+  method: 'patch',
+  path: '/{id}',
+  tags: ['Transactions'],
+  summary: 'Ubah transaksi patungan/pribadi secara ACID dengan pembaruan saldo, item, dan splits',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: TransactionIdParamSchema,
+    body: {
+      required: true,
+      content: {
+        'application/json': { schema: UpdateTransactionSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Transaksi berhasil diperbarui',
+      content: { 'application/json': { schema: UpdateTransactionResponseSchema } },
+    },
+    400: {
+      description: 'Input tidak valid',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Bukan pemilik transaksi atau Admin grup',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Transaksi atau dompet tidak ditemukan',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Transaksi sudah memiliki pelunasan atau bertipe settlement',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+transactionsRoutes.openapi(updateTransactionRoute, async (c) => {
+  const userId = c.get('userId');
+  const { id } = c.req.valid('param');
+  const body = c.req.valid('json');
+  const result = await updateTransaction(id, userId, {
+    walletId: body.walletId,
+    toWalletId: body.toWalletId,
+    categoryId: body.categoryId,
+    totalAmountIdr: body.totalAmountIdr,
+    note: body.note,
+    receiptUrl: body.receiptUrl,
+    occurredAt: body.occurredAt ? new Date(body.occurredAt) : undefined,
+    splitMethod: body.splitMethod,
+    participantMemberIds: body.participantMemberIds,
+    exactAllocations: body.exactAllocations,
+    items: body.items,
+  });
+
+  return c.json(
+    {
+      transaction: serializeTransaction(result.transaction),
+      splits: result.splits.map((s) => ({
+        id: s.id,
+        transactionId: s.transactionId,
+        groupId: s.groupId,
+        creditorMemberId: s.creditorMemberId,
+        debtorMemberId: s.debtorMemberId,
+        owedAmountIdr: s.owedAmountIdr,
+        paidAmountIdr: s.paidAmountIdr,
+        status: s.status,
+      })),
+      walletBalanceIdr: result.walletBalanceIdr,
+    },
+    200
+  );
 });
 
 const deleteTransactionRoute = createRoute({

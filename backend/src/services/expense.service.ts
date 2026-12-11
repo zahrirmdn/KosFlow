@@ -167,9 +167,18 @@ export interface SplitItemInput {
  * Computes deterministic itemized splits (v2.1):
  * 1. `assignedItems`: items with `assignedMemberId != null` are charged 100% (`subtotalIdr`)
  *    directly to that member (excluded from shared pool).
- * 2. `sharedPoolIdr = totalAmountIdr - sum(assignedItems.subtotalIdr)` is divided equally across
- *    `participantMemberIds` with remainder (Rp1..RpN-1) assigned deterministically to the payer.
- * 3. Invariant: sum of all member shares (including `personalShareIdr`) equals `totalAmountIdr`.
+/**
+ * Deterministic itemized + proportional integer split algorithm:
+ * 1. If there are no items with `assignedMemberId`, split `totalAmountIdr` equally across
+ *    `participantMemberIds` with deterministic remainder assigned to the payer.
+ * 2. Otherwise compute each participant's gross share from original receipt item prices:
+ *    - `assignedMemberId != null` goes 100% to that participant's gross share.
+ *    - `assignedMemberId == null` (Patungan) is divided equally across `participantMemberIds`.
+ * 3. Compute `grossTotal = sum(grossShare)`. If `grossTotal > 0 && grossTotal !== totalAmountIdr`,
+ *    scale each share proportionally via integer arithmetic (`(gross * totalAmountIdr) / grossTotal`)
+ *    and add any rounding remainder (`totalAmountIdr - sum(finalShare)`) to the payer.
+ * 4. Invariant: sum of all member shares equals `totalAmountIdr` while `transaction_items` retain
+ *    their original receipt prices unchanged.
  */
 export function computeItemizedSplits(input: {
   totalAmountIdr: number;
@@ -191,61 +200,99 @@ export function computeItemizedSplits(input: {
     );
   }
 
-  const assignedMap = new Map<string, number>();
-  let assignedSumIdr = 0;
-
   for (const item of input.items) {
     assertPositiveSafeInt(item.subtotalIdr, `subtotalIdr (${item.name})`);
+  }
+
+  const hasAssignedItem = input.items.some((item) => Boolean(item.assignedMemberId));
+  if (input.items.length === 0 || !hasAssignedItem) {
+    return computeSplits({
+      splitMethod: 'equal',
+      totalAmountIdr: input.totalAmountIdr,
+      payerMemberId: input.payerMemberId,
+      participantMemberIds: input.participantMemberIds,
+    });
+  }
+
+  const remainderReceiverId = uniqueParticipants.has(input.payerMemberId)
+    ? input.payerMemberId
+    : input.participantMemberIds[0]!;
+
+  const grossMap = new Map<string, number>();
+  for (const memberId of input.participantMemberIds) {
+    grossMap.set(memberId, 0);
+  }
+
+  let sharedGrossPoolIdr = 0;
+  for (const item of input.items) {
     if (item.assignedMemberId) {
-      assignedMap.set(
+      grossMap.set(
         item.assignedMemberId,
-        (assignedMap.get(item.assignedMemberId) ?? 0) + item.subtotalIdr
+        (grossMap.get(item.assignedMemberId) ?? 0) + item.subtotalIdr
       );
-      assignedSumIdr += item.subtotalIdr;
+    } else {
+      sharedGrossPoolIdr += item.subtotalIdr;
     }
   }
 
-  if (assignedSumIdr > input.totalAmountIdr) {
-    throw new AppError(
-      400,
-      'AssignedItemsExceedTotal',
-      `Total item khusus (${assignedSumIdr}) melebihi total transaksi (${input.totalAmountIdr}).`
-    );
-  }
-
-  const sharedPoolIdr = input.totalAmountIdr - assignedSumIdr;
-  const totalMap = new Map<string, number>();
-
-  for (const memberId of input.participantMemberIds) {
-    totalMap.set(memberId, 0);
-  }
-
-  if (sharedPoolIdr > 0) {
+  if (sharedGrossPoolIdr > 0) {
     const count = input.participantMemberIds.length;
-    const baseShare = Math.floor(sharedPoolIdr / count);
-    const remainder = sharedPoolIdr - baseShare * count;
-    const remainderReceiverId = uniqueParticipants.has(input.payerMemberId)
-      ? input.payerMemberId
-      : input.participantMemberIds[0]!;
-
+    const baseShare = Math.floor(sharedGrossPoolIdr / count);
+    const remainder = sharedGrossPoolIdr - baseShare * count;
     for (const memberId of input.participantMemberIds) {
       const equalAmount = memberId === remainderReceiverId ? baseShare + remainder : baseShare;
-      totalMap.set(memberId, (totalMap.get(memberId) ?? 0) + equalAmount);
+      grossMap.set(memberId, (grossMap.get(memberId) ?? 0) + equalAmount);
     }
   }
 
-  for (const [memberId, assignedAmount] of assignedMap.entries()) {
-    totalMap.set(memberId, (totalMap.get(memberId) ?? 0) + assignedAmount);
+  let grossTotal = 0;
+  for (const val of grossMap.values()) {
+    grossTotal += val;
+  }
+
+  if (grossTotal <= 0) {
+    return computeSplits({
+      splitMethod: 'equal',
+      totalAmountIdr: input.totalAmountIdr,
+      payerMemberId: input.payerMemberId,
+      participantMemberIds: input.participantMemberIds,
+    });
+  }
+
+  const finalMap = new Map<string, number>();
+  if (grossTotal === input.totalAmountIdr) {
+    for (const [memberId, grossShare] of grossMap.entries()) {
+      finalMap.set(memberId, grossShare);
+    }
+  } else {
+    const totalBig = BigInt(input.totalAmountIdr);
+    const grossTotalBig = BigInt(grossTotal);
+    let allocatedSum = 0;
+
+    for (const [memberId, grossShare] of grossMap.entries()) {
+      const scaled =
+        grossShare > 0 ? Number((BigInt(grossShare) * totalBig) / grossTotalBig) : 0;
+      finalMap.set(memberId, scaled);
+      allocatedSum += scaled;
+    }
+
+    const roundingRemainder = input.totalAmountIdr - allocatedSum;
+    if (roundingRemainder !== 0) {
+      const receiverId = finalMap.has(input.payerMemberId)
+        ? input.payerMemberId
+        : remainderReceiverId;
+      finalMap.set(receiverId, (finalMap.get(receiverId) ?? 0) + roundingRemainder);
+    }
   }
 
   const splits: ComputedSplitItem[] = [];
-  for (const [memberId, amountIdr] of totalMap.entries()) {
+  for (const [memberId, amountIdr] of finalMap.entries()) {
     if (amountIdr > 0) {
       splits.push({ memberId, amountIdr });
     }
   }
 
-  const payerTotal = totalMap.get(input.payerMemberId) ?? 0;
+  const payerTotal = finalMap.get(input.payerMemberId) ?? 0;
   return {
     splits,
     personalShareIdr: payerTotal,

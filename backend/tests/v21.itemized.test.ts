@@ -86,29 +86,97 @@ describe('Fase 4 (v2.1) Itemized Split Computation', () => {
     assert.equal(totalSum, 50_000);
   });
 
-  it('menolak jika jumlah item khusus melebihi totalAmountIdr', () => {
-    assert.throws(
-      () =>
-        computeItemizedSplits({
-          totalAmountIdr: 50_000,
-          payerMemberId: 'zahri',
-          participantMemberIds: ['zahri', 'budi'],
-          items: [
-            {
-              name: 'Item Mahal',
-              quantity: 1,
-              unitPriceIdr: 60_000,
-              subtotalIdr: 60_000,
-              assignedMemberId: 'budi',
-            },
-          ],
-        }),
-      (err: unknown) => {
-        assert.ok(err instanceof AppError);
-        assert.equal(err.statusCode, 400);
-        assert.equal(err.code, 'AssignedItemsExceedTotal');
-        return true;
-      }
+  it('menskalakan porsi kotor secara proporsional integer ketika ada diskon ShopeeFood (Ayam 48.000 Patungan + Terong 8.000 Khusus Zahri = Subtotal 56.000, Total Dibayar 41.000)', () => {
+    const result = computeItemizedSplits({
+      totalAmountIdr: 41_000,
+      payerMemberId: 'zahri',
+      participantMemberIds: ['zahri', 'dani'],
+      items: [
+        {
+          name: 'Ayam Bakar Kalasan/Potong',
+          quantity: 2,
+          unitPriceIdr: 24_000,
+          subtotalIdr: 48_000,
+          assignedMemberId: null,
+        },
+        {
+          name: 'Terong goreng /1pcs',
+          quantity: 1,
+          unitPriceIdr: 8_000,
+          subtotalIdr: 8_000,
+          assignedMemberId: 'zahri',
+        },
+      ],
+    });
+
+    // Gross: Ayam (48k / 2 = 24k each) + Terong (8k Zahri) => Zahri 32.000, Dani 24.000 (grossTotal = 56.000)
+    // Scaled to 41.000:
+    // Zahri floor(32.000 * 41.000 / 56.000) = 23.428 + rem 1 = 23.429
+    // Dani  floor(24.000 * 41.000 / 56.000) = 17.571
+    const byMember = new Map(result.splits.map((s) => [s.memberId, s.amountIdr]));
+    assert.equal(byMember.get('zahri'), 23_429);
+    assert.equal(byMember.get('dani'), 17_571);
+    assert.equal(result.personalShareIdr, 23_429);
+    assert.equal(
+      result.splits.reduce((acc, s) => acc + s.amountIdr, 0),
+      41_000
+    );
+  });
+
+  it('membagi langsung totalAmountIdr secara merata ketika seluruh item bersifat Patungan (tanpa item khusus) meski subtotal berbeda', () => {
+    const result = computeItemizedSplits({
+      totalAmountIdr: 41_000,
+      payerMemberId: 'zahri',
+      participantMemberIds: ['zahri', 'dani'],
+      items: [
+        {
+          name: 'Ayam Bakar Kalasan/Potong',
+          quantity: 2,
+          unitPriceIdr: 24_000,
+          subtotalIdr: 48_000,
+          assignedMemberId: null,
+        },
+        {
+          name: 'Terong goreng /1pcs',
+          quantity: 1,
+          unitPriceIdr: 8_000,
+          subtotalIdr: 8_000,
+          assignedMemberId: null,
+        },
+      ],
+    });
+
+    const byMember = new Map(result.splits.map((s) => [s.memberId, s.amountIdr]));
+    assert.equal(byMember.get('zahri'), 20_500);
+    assert.equal(byMember.get('dani'), 20_500);
+    assert.equal(result.personalShareIdr, 20_500);
+    assert.equal(
+      result.splits.reduce((acc, s) => acc + s.amountIdr, 0),
+      41_000
+    );
+  });
+
+  it('tetap mengizinkan item khusus melebihi totalAmountIdr saat ada diskon besar dan menskalakannya secara proporsional', () => {
+    const result = computeItemizedSplits({
+      totalAmountIdr: 50_000,
+      payerMemberId: 'zahri',
+      participantMemberIds: ['zahri', 'budi'],
+      items: [
+        {
+          name: 'Item Mahal',
+          quantity: 1,
+          unitPriceIdr: 60_000,
+          subtotalIdr: 60_000,
+          assignedMemberId: 'budi',
+        },
+      ],
+    });
+    const byMember = new Map(result.splits.map((s) => [s.memberId, s.amountIdr]));
+    assert.equal(byMember.get('budi'), 50_000);
+    assert.equal(result.personalShareIdr, 0);
+    assert.equal(
+      result.splits.reduce((acc, s) => acc + s.amountIdr, 0),
+      50_000
     );
   });
 

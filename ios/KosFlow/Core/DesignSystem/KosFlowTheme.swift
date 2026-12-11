@@ -1764,3 +1764,77 @@ struct KosFlowOfflineBanner: View {
         )
     }
 }
+
+struct KosFlowReceiptSummaryBlock: View {
+    let itemsSubtotalIdr: Int64
+    let finalTotalIdr: Int64
+
+    private var effectiveFinalTotalIdr: Int64 {
+        finalTotalIdr > 0 ? finalTotalIdr : itemsSubtotalIdr
+    }
+
+    private var adjustmentIdr: Int64 {
+        guard finalTotalIdr > 0 else { return 0 }
+        return finalTotalIdr - itemsSubtotalIdr
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("Subtotal Barang")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+
+                Spacer()
+
+                Text(RupiahFormatter.string(from: itemsSubtotalIdr))
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(KosFlowColors.textPrimary)
+            }
+
+            if adjustmentIdr != 0 {
+                HStack {
+                    Text(adjustmentIdr < 0 ? "Diskon / Voucher" : "Biaya Tambahan / Ongkir")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+
+                    Spacer()
+
+                    Text(
+                        adjustmentIdr < 0
+                            ? "-Rp\(RupiahFormatter.decimalString(from: abs(adjustmentIdr)))"
+                            : "+Rp\(RupiahFormatter.decimalString(from: adjustmentIdr))"
+                    )
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(adjustmentIdr < 0 ? KosFlowColors.semanticSuccess : KosFlowColors.textSecondary)
+                }
+            }
+
+            KosFlowFieldDivider()
+
+            HStack {
+                Text("Total Dibayar")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
+
+                Spacer()
+
+                Text(RupiahFormatter.string(from: effectiveFinalTotalIdr))
+                    .font(.system(size: 16, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(KosFlowColors.textPrimary)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(KosFlowColors.bgInset)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                )
+        )
+    }
+}

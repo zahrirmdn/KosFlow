@@ -93,7 +93,10 @@ struct SplitTransactionDetailView: View {
                     }
 
                     if !detail.items.isEmpty {
-                        itemizedBreakdownCard(detail.items)
+                        itemizedBreakdownCard(
+                            detail.items,
+                            totalAmountIdr: detail.transaction.totalAmountIdr
+                        )
                     }
 
                     if !detail.splits.isEmpty {
@@ -348,8 +351,10 @@ struct SplitTransactionDetailView: View {
 
     // MARK: - Rincian Barang
 
-    private func itemizedBreakdownCard(_ items: [TransactionItemDTO]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func itemizedBreakdownCard(_ items: [TransactionItemDTO], totalAmountIdr: Int64) -> some View {
+        let itemsSubtotalIdr = items.reduce(Int64(0)) { $0 + max(0, $1.subtotalIdr) }
+
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Rincian Barang")
                     .font(.system(size: 16, weight: .semibold))
@@ -406,6 +411,12 @@ struct SplitTransactionDetailView: View {
                     }
                 }
             }
+
+            KosFlowReceiptSummaryBlock(
+                itemsSubtotalIdr: itemsSubtotalIdr,
+                finalTotalIdr: totalAmountIdr
+            )
+            .padding(.top, 2)
         }
         .kosFlowCard(radius: 22, padding: 18)
     }

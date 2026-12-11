@@ -964,10 +964,8 @@ struct GroupSplitExpenseSheet: View {
         return activeMembers.first(where: { $0.userId == currentUserId })?.memberId
     }
 
-    private var assignedItemsSumIdr: Int64 {
-        draftItems
-            .filter { $0.assignedMemberId != nil && $0.subtotalIdr > 0 }
-            .reduce(Int64(0)) { $0 + $1.subtotalIdr }
+    private var itemsSubtotalIdr: Int64 {
+        draftItems.reduce(Int64(0)) { $0 + max(0, $1.subtotalIdr) }
     }
 
     private var itemizedSharesByMember: [String: Int64] {
@@ -975,35 +973,90 @@ struct GroupSplitExpenseSheet: View {
             return [:]
         }
 
-        var map: [String: Int64] = [:]
-        var assignedSum: Int64 = 0
-        for item in draftItems where item.subtotalIdr > 0 {
+        let orderedSelected = activeMembers.map(\.memberId).filter { selectedMemberIds.contains($0) }
+        guard !orderedSelected.isEmpty else { return [:] }
+
+        let receiverId = (payerMemberId.flatMap { selectedMemberIds.contains($0) ? $0 : nil })
+            ?? orderedSelected.first!
+
+        let validItems = draftItems.filter { $0.subtotalIdr > 0 }
+        let hasAssignedItem = validItems.contains { $0.assignedMemberId != nil }
+
+        if validItems.isEmpty || !hasAssignedItem {
+            let count = Int64(orderedSelected.count)
+            let base = totalAmountIdr / count
+            let rem = totalAmountIdr - base * count
+            var map: [String: Int64] = [:]
+            for memberId in orderedSelected {
+                map[memberId] = (memberId == receiverId ? base + rem : base)
+            }
+            return map
+        }
+
+        var grossMap: [String: Int64] = [:]
+        for memberId in orderedSelected {
+            grossMap[memberId] = 0
+        }
+
+        var sharedGrossPool: Int64 = 0
+        for item in validItems {
             if let assignee = item.assignedMemberId {
-                map[assignee, default: 0] += item.subtotalIdr
-                assignedSum += item.subtotalIdr
+                grossMap[assignee, default: 0] += item.subtotalIdr
+            } else {
+                sharedGrossPool += item.subtotalIdr
             }
         }
 
-        let sharedPool = max(Int64(0), totalAmountIdr - assignedSum)
-        let orderedSelected = activeMembers.map(\.memberId).filter { selectedMemberIds.contains($0) }
-        if sharedPool > 0, !orderedSelected.isEmpty {
+        if sharedGrossPool > 0 {
             let count = Int64(orderedSelected.count)
-            let base = sharedPool / count
-            let remainder = sharedPool - base * count
-            let receiverId = (payerMemberId.flatMap { selectedMemberIds.contains($0) ? $0 : nil })
-                ?? orderedSelected.first!
+            let base = sharedGrossPool / count
+            let rem = sharedGrossPool - base * count
             for memberId in orderedSelected {
-                map[memberId, default: 0] += (memberId == receiverId ? base + remainder : base)
+                grossMap[memberId, default: 0] += (memberId == receiverId ? base + rem : base)
             }
         }
-        return map
+
+        let grossTotal = grossMap.values.reduce(Int64(0), +)
+        guard grossTotal > 0 else { return [:] }
+
+        if grossTotal == totalAmountIdr {
+            return grossMap
+        }
+
+        var finalMap: [String: Int64] = [:]
+        var allocatedSum: Int64 = 0
+        for (memberId, grossShare) in grossMap {
+            let scaled = grossShare > 0
+                ? scaledIntegerShare(gross: grossShare, total: totalAmountIdr, grossTotal: grossTotal)
+                : 0
+            finalMap[memberId] = scaled
+            allocatedSum += scaled
+        }
+
+        let roundingRemainder = totalAmountIdr - allocatedSum
+        if roundingRemainder != 0 {
+            let remReceiver = (payerMemberId.flatMap { finalMap[$0] != nil ? $0 : nil }) ?? receiverId
+            finalMap[remReceiver, default: 0] += roundingRemainder
+        }
+        return finalMap
+    }
+
+    private func scaledIntegerShare(gross: Int64, total: Int64, grossTotal: Int64) -> Int64 {
+        let (high, low) = gross.multipliedFullWidth(by: total)
+        if high == 0 {
+            return Int64(low / UInt64(grossTotal))
+        }
+        let d = (Decimal(gross) * Decimal(total)) / Decimal(grossTotal)
+        var rounded = Decimal()
+        var mutable = d
+        NSDecimalRound(&rounded, &mutable, 0, .down)
+        return NSDecimalNumber(decimal: rounded).int64Value
     }
 
     private var equalBaseShareIdr: Int64 {
         let count = Int64(selectedMemberIds.count)
-        let sharedPool = max(Int64(0), totalAmountIdr - assignedItemsSumIdr)
-        guard count > 0, sharedPool > 0 else { return 0 }
-        return sharedPool / count
+        guard count > 0, totalAmountIdr > 0 else { return 0 }
+        return totalAmountIdr / count
     }
 
     private var exactAllocationsSumIdr: Int64 {
@@ -1022,8 +1075,7 @@ struct GroupSplitExpenseSheet: View {
             }
             let count = Int64(selectedMemberIds.count)
             guard count > 0 else { return 0 }
-            let sharedPool = max(Int64(0), totalAmountIdr - assignedItemsSumIdr)
-            return (sharedPool / count) + (sharedPool % count)
+            return (totalAmountIdr / count) + (totalAmountIdr % count)
         case .exact:
             guard let payerMemberId else { return 0 }
             return max(0, Int64(exactAmountTexts[payerMemberId] ?? "") ?? 0)
@@ -1034,14 +1086,10 @@ struct GroupSplitExpenseSheet: View {
         max(0, totalAmountIdr - previewPersonalShareIdr)
     }
 
-    private var hasAssignedExceedingTotal: Bool {
-        splitMethod == .equal && totalAmountIdr > 0 && assignedItemsSumIdr > totalAmountIdr
-    }
-
     private var isFormValid: Bool {
         guard totalAmountIdr > 0, !selectedWalletId.isEmpty else { return false }
         if splitMethod == .equal {
-            return !selectedMemberIds.isEmpty && !hasAssignedExceedingTotal
+            return !selectedMemberIds.isEmpty
         }
         return exactAllocationsSumIdr > 0
     }
@@ -1279,17 +1327,16 @@ struct GroupSplitExpenseSheet: View {
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(KosFlowColors.semanticWarning)
-                } else if hasAssignedExceedingTotal {
-                    Text("Total item khusus (\(RupiahFormatter.string(from: assignedItemsSumIdr))) melebihi total tagihan.")
-                        .font(.system(size: 11, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(KosFlowColors.semanticDanger)
                 } else if splitMethod == .equal && draftItems.contains(where: { $0.assignedMemberId != nil }) {
-                    Text("Item khusus dihitung langsung ke peserta terkait • Sisa pool dibagi rata.")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    Text(
+                        itemsSubtotalIdr != totalAmountIdr && totalAmountIdr > 0
+                            ? "Item khusus dibebankan ke peserta terkait dan disesuaikan proporsional ke total bayar."
+                            : "Item khusus dihitung langsung ke peserta terkait • Sisa pool dibagi rata."
+                    )
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -1385,7 +1432,7 @@ struct GroupSplitExpenseSheet: View {
                 }
             }
 
-            if let receiptScanStatus {
+            if let receiptScanStatus, draftItems.isEmpty || isScanningReceipt {
                 Text(receiptScanStatus)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(KosFlowColors.textSecondary)
@@ -1398,6 +1445,12 @@ struct GroupSplitExpenseSheet: View {
                     }
                 }
                 .padding(.top, 2)
+
+                KosFlowReceiptSummaryBlock(
+                    itemsSubtotalIdr: itemsSubtotalIdr,
+                    finalTotalIdr: totalAmountIdr
+                )
+                .padding(.top, 4)
             }
         }
         .kosFlowCard(radius: 20, padding: 16)
@@ -1408,46 +1461,81 @@ struct GroupSplitExpenseSheet: View {
             activeMembers.first(where: { $0.memberId == memberId })?.displayName
         }
 
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
                 TextField("Nama item", text: item.name)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textPrimary)
 
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     draftItems.removeAll { $0.id == item.wrappedValue.id }
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(KosFlowColors.textTertiary)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+                        .frame(width: 26, height: 26)
+                        .background(
+                            Circle()
+                                .fill(KosFlowColors.bgCard)
+                                .overlay(Circle().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
+                        )
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Hapus barang")
             }
 
             HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    Text("Qty")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(KosFlowColors.textSecondary)
-                    TextField(
-                        "1",
-                        text: Binding(
-                            get: { String(item.wrappedValue.quantity) },
-                            set: { newVal in
-                                let q = max(1, Int(newVal.filter(\.isNumber)) ?? 1)
-                                item.wrappedValue.quantity = q
-                            }
-                        )
-                    )
-                    .keyboardType(.numberPad)
-                    .font(.system(size: 13, weight: .semibold))
-                    .monospacedDigit()
-                    .frame(width: 28)
-                    .multilineTextAlignment(.center)
+                HStack(spacing: 2) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        let nextQty = max(1, item.wrappedValue.quantity - 1)
+                        item.wrappedValue.quantity = nextQty
+                        item.wrappedValue.unitPriceIdr = item.wrappedValue.subtotalIdr / Int64(nextQty)
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(
+                                item.wrappedValue.quantity > 1 ? KosFlowColors.textPrimary : KosFlowColors.textTertiary
+                            )
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(item.wrappedValue.quantity <= 1)
+
+                    Text("\(item.wrappedValue.quantity)x")
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(KosFlowColors.textPrimary)
+                        .frame(minWidth: 24)
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        let nextQty = min(99, item.wrappedValue.quantity + 1)
+                        item.wrappedValue.quantity = nextQty
+                        item.wrappedValue.unitPriceIdr = item.wrappedValue.subtotalIdr / Int64(nextQty)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(KosFlowColors.textPrimary)
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KosFlowColors.bgCard))
+                .padding(.horizontal, 4)
+                .frame(height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(KosFlowColors.bgCard)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                        )
+                )
 
                 HStack(spacing: 4) {
                     Text("Rp")
@@ -1456,7 +1544,11 @@ struct GroupSplitExpenseSheet: View {
                     TextField(
                         "0",
                         text: Binding(
-                            get: { item.wrappedValue.subtotalIdr > 0 ? String(item.wrappedValue.subtotalIdr) : "" },
+                            get: {
+                                item.wrappedValue.subtotalIdr > 0
+                                    ? RupiahFormatter.decimalString(from: item.wrappedValue.subtotalIdr)
+                                    : ""
+                            },
                             set: { newVal in
                                 let val = Int64(newVal.filter(\.isNumber)) ?? 0
                                 item.wrappedValue.subtotalIdr = val
@@ -1468,12 +1560,20 @@ struct GroupSplitExpenseSheet: View {
                     .keyboardType(.numberPad)
                     .font(.system(size: 13, weight: .semibold))
                     .monospacedDigit()
-                    .frame(width: 82)
+                    .foregroundStyle(KosFlowColors.textPrimary)
+                    .frame(minWidth: 66, maxWidth: 88)
                     .multilineTextAlignment(.trailing)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KosFlowColors.bgCard))
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(KosFlowColors.bgCard)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                        )
+                )
 
                 Spacer(minLength: 4)
 
@@ -1500,16 +1600,18 @@ struct GroupSplitExpenseSheet: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
+                        Image(systemName: assignedName != nil ? "person.fill" : "person.2.fill")
+                            .font(.system(size: 10, weight: .semibold))
                         Text(assignedName.map { "Khusus: \($0)" } ?? "Patungan")
                             .lineLimit(1)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .bold))
                     }
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(assignedName != nil ? KosFlowColors.semanticWarning : KosFlowColors.accentPrimary)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .frame(height: 32)
                     .background(
                         Capsule()
                             .fill((assignedName != nil ? KosFlowColors.semanticWarning : KosFlowColors.accentPrimary).opacity(0.14))
@@ -1517,8 +1619,16 @@ struct GroupSplitExpenseSheet: View {
                 }
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(KosFlowColors.bgInset))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(KosFlowColors.bgInset)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(KosFlowColors.borderSubtle, lineWidth: 1)
+                )
+        )
     }
 
     private func handlePickedReceipt(_ photoItem: PhotosPickerItem) async {
@@ -1545,11 +1655,7 @@ struct GroupSplitExpenseSheet: View {
 
             if !scanResult.items.isEmpty {
                 draftItems = scanResult.items
-                if let adjustment = scanResult.adjustmentSummary {
-                    receiptScanStatus = "\(scanResult.items.count) item • \(adjustment)"
-                } else {
-                    receiptScanStatus = "Terdeteksi \(scanResult.items.count) item. Tap 'Patungan' untuk menandai item khusus."
-                }
+                receiptScanStatus = nil
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {
                 receiptScanStatus = scanResult.detectedTotalIdr > 0

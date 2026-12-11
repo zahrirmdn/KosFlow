@@ -30,21 +30,18 @@ struct ScannedReceiptItem: Identifiable, Hashable, Sendable {
 struct ScannedReceiptResult: Sendable {
     let items: [ScannedReceiptItem]
     let detectedTotalIdr: Int64
-    let rawItemsSumIdr: Int64
-    let adjustmentSummary: String?
+    let itemsSubtotalIdr: Int64
     let detectedDate: Date?
 
     init(
         items: [ScannedReceiptItem],
         detectedTotalIdr: Int64,
-        rawItemsSumIdr: Int64 = 0,
-        adjustmentSummary: String? = nil,
+        itemsSubtotalIdr: Int64 = 0,
         detectedDate: Date? = nil
     ) {
         self.items = items
         self.detectedTotalIdr = detectedTotalIdr
-        self.rawItemsSumIdr = rawItemsSumIdr
-        self.adjustmentSummary = adjustmentSummary
+        self.itemsSubtotalIdr = itemsSubtotalIdr
         self.detectedDate = detectedDate
     }
 }
@@ -225,24 +222,15 @@ enum ReceiptItemScanner {
             )
         }
 
-        let rawItemsSum = rawItems.reduce(Int64(0)) { $0 + $1.subtotalIdr }
+        let itemsSubtotalIdr = rawItems.reduce(Int64(0)) { $0 + $1.subtotalIdr }
         let finalPaymentTotal = extractFinalPaymentTotal(from: rows)
-        let resolvedTotal = finalPaymentTotal > 0 ? finalPaymentTotal : rawItemsSum
-
-        let reconciled: (items: [ScannedReceiptItem], summary: String?)
-        if resolvedTotal > 0 && !rawItems.isEmpty && rawItemsSum != resolvedTotal {
-            reconciled = reconcileItems(rawItems, targetTotalIdr: resolvedTotal)
-        } else {
-            reconciled = (rawItems, nil)
-        }
-
+        let resolvedTotal = finalPaymentTotal > 0 ? finalPaymentTotal : itemsSubtotalIdr
         let detectedDate = detectDate(from: rows)
 
         return ScannedReceiptResult(
-            items: reconciled.items,
+            items: rawItems,
             detectedTotalIdr: resolvedTotal,
-            rawItemsSumIdr: rawItemsSum,
-            adjustmentSummary: reconciled.summary,
+            itemsSubtotalIdr: itemsSubtotalIdr,
             detectedDate: detectedDate
         )
     }
@@ -418,77 +406,6 @@ enum ReceiptItemScanner {
             return value
         }
         return nil
-    }
-
-    // MARK: - Item vs Final Total Reconciliation
-
-    static func reconcileItems(
-        _ rawItems: [ScannedReceiptItem],
-        targetTotalIdr: Int64
-    ) -> (items: [ScannedReceiptItem], summary: String?) {
-        guard targetTotalIdr > 0, !rawItems.isEmpty else {
-            return (rawItems, nil)
-        }
-
-        let rawSum = rawItems.reduce(Int64(0)) { $0 + $1.subtotalIdr }
-        if rawSum == targetTotalIdr {
-            return (rawItems, nil)
-        }
-
-        if rawSum < targetTotalIdr {
-            let diff = targetTotalIdr - rawSum
-            var adjusted = rawItems
-            adjusted.append(
-                ScannedReceiptItem(
-                    name: "Ongkir / Biaya Tambahan",
-                    quantity: 1,
-                    unitPriceIdr: diff,
-                    subtotalIdr: diff,
-                    assignedMemberId: nil
-                )
-            )
-            let summary = "Total akhir \(RupiahFormatter.string(from: targetTotalIdr)) (termasuk biaya/ongkir \(RupiahFormatter.string(from: diff)))."
-            return (adjusted, summary)
-        }
-
-        // rawSum > targetTotalIdr (e.g. voucher / discount applied on ShopeeFood/minimarket)
-        // Proportionally distribute targetTotalIdr across items in integer IDR so sum == targetTotalIdr exactly.
-        let discountIdr = rawSum - targetTotalIdr
-        var adjusted: [ScannedReceiptItem] = []
-        var allocatedSum: Int64 = 0
-        var largestIndex = 0
-        var largestValue: Int64 = -1
-
-        for (index, item) in rawItems.enumerated() {
-            let scaled = max(Int64(1), (item.subtotalIdr * targetTotalIdr) / rawSum)
-            allocatedSum += scaled
-            if scaled > largestValue {
-                largestValue = scaled
-                largestIndex = index
-            }
-            let qty = max(1, item.quantity)
-            adjusted.append(
-                ScannedReceiptItem(
-                    id: item.id,
-                    name: item.name,
-                    quantity: qty,
-                    unitPriceIdr: scaled / Int64(qty),
-                    subtotalIdr: scaled,
-                    assignedMemberId: item.assignedMemberId
-                )
-            )
-        }
-
-        let remainder = targetTotalIdr - allocatedSum
-        if remainder != 0, adjusted.indices.contains(largestIndex) {
-            let updatedSubtotal = max(Int64(1), adjusted[largestIndex].subtotalIdr + remainder)
-            let qty = max(1, adjusted[largestIndex].quantity)
-            adjusted[largestIndex].subtotalIdr = updatedSubtotal
-            adjusted[largestIndex].unitPriceIdr = updatedSubtotal / Int64(qty)
-        }
-
-        let summary = "Total akhir \(RupiahFormatter.string(from: targetTotalIdr)) (setelah diskon -\(RupiahFormatter.string(from: discountIdr)) dari subtotal \(RupiahFormatter.string(from: rawSum)))."
-        return (adjusted, summary)
     }
 
     // MARK: - Indonesian & ISO Date Extraction

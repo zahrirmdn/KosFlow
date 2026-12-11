@@ -45,19 +45,19 @@ describe('v2.6 Edit Transaksi Patungan (PATCH /api/v1/transactions/:id)', () => 
     assert.equal(invalidZero.success, false);
   });
 
-  it('rejects editing group_split with 409 Conflict when any split is partially or fully settled', () => {
+  it('allows editing when only payer own share is settled and rejects 409 Conflict when any debtor split is settled', () => {
     assert.doesNotThrow(() =>
       assertTransactionSplitsEditable([
-        { paidAmountIdr: 0, status: 'unpaid' },
-        { paidAmountIdr: 0, status: 'unpaid' },
+        { creditorMemberId: 'm1', debtorMemberId: 'm1', paidAmountIdr: 52_500, status: 'settled' },
+        { creditorMemberId: 'm1', debtorMemberId: 'm2', paidAmountIdr: 0, status: 'unpaid' },
       ])
     );
 
     assert.throws(
       () =>
         assertTransactionSplitsEditable([
-          { paidAmountIdr: 0, status: 'unpaid' },
-          { paidAmountIdr: 25_000, status: 'partial' },
+          { creditorMemberId: 'm1', debtorMemberId: 'm1', paidAmountIdr: 52_500, status: 'settled' },
+          { creditorMemberId: 'm1', debtorMemberId: 'm2', paidAmountIdr: 25_000, status: 'partial' },
         ]),
       (err: unknown) => {
         assert.ok(err instanceof AppError);

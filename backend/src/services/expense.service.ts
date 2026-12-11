@@ -1096,7 +1096,7 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
     payerUser?.paymentAccountInfo
   );
 
-  const hasSettled = splitRows.some((s) => s.paidAmountIdr > 0 || s.status !== 'unpaid');
+  const hasSettled = hasSettledDebtorSplit(splitRows);
   const canManage =
     (tx.userId === viewerUserId || viewerIsGroupAdmin) &&
     (tx.type as string) !== 'settlement' &&
@@ -1160,13 +1160,30 @@ export async function getTransactionDetail(transactionId: string, viewerUserId: 
 // Edit / Update Transaction with ACID Reversal & Split Recalculation
 // ============================================================================
 
+export interface SplitSettlementState {
+  creditorMemberId?: string | null;
+  debtorMemberId?: string | null;
+  paidAmountIdr: number;
+  status: 'unpaid' | 'partial' | 'settled';
+}
+
+export function hasSettledDebtorSplit(splits: SplitSettlementState[]): boolean {
+  return splits.some((s) => {
+    const isPayerOwnShare =
+      Boolean(s.creditorMemberId) &&
+      Boolean(s.debtorMemberId) &&
+      s.creditorMemberId === s.debtorMemberId;
+    if (isPayerOwnShare) {
+      return false;
+    }
+    return s.paidAmountIdr > 0 || s.status !== 'unpaid';
+  });
+}
+
 export function assertTransactionSplitsEditable(
-  splits: Array<{ paidAmountIdr: number; status: 'unpaid' | 'partial' | 'settled' }>
+  splits: SplitSettlementState[]
 ): void {
-  const hasSettledSplit = splits.some(
-    (s) => s.paidAmountIdr > 0 || s.status !== 'unpaid'
-  );
-  if (hasSettledSplit) {
+  if (hasSettledDebtorSplit(splits)) {
     throw new AppError(
       409,
       'TransactionHasSettlements',
@@ -1575,12 +1592,9 @@ export async function updateTransaction(
 // ============================================================================
 
 export function assertTransactionSplitsDeletable(
-  splits: Array<{ paidAmountIdr: number; status: 'unpaid' | 'partial' | 'settled' }>
+  splits: SplitSettlementState[]
 ): void {
-  const hasSettledSplit = splits.some(
-    (s) => s.paidAmountIdr > 0 || s.status !== 'unpaid'
-  );
-  if (hasSettledSplit) {
+  if (hasSettledDebtorSplit(splits)) {
     throw new AppError(
       409,
       'TransactionHasSettlements',

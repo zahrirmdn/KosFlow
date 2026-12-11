@@ -43,18 +43,29 @@ struct SplitTransactionDetailView: View {
         return max(0, split.owedAmountIdr - split.paidAmountIdr)
     }
 
+    private var hasOtherMemberSettlement: Bool {
+        guard let detail else { return false }
+        return detail.splits.contains { split in
+            split.debtorMemberId != split.creditorMemberId &&
+            (split.paidAmountIdr > 0 || split.status != .unpaid)
+        }
+    }
+
     private var canDeleteTransaction: Bool {
         guard let detail else { return false }
-        if let serverCanDelete = detail.canDelete {
-            return serverCanDelete
+        if detail.canDelete == true {
+            return true
         }
-        let hasSettledSplit = detail.splits.contains { $0.paidAmountIdr > 0 || $0.status != .unpaid }
-        return detail.transaction.userId == currentUserId && !hasSettledSplit
+        let isOwner = currentUserId.map { detail.transaction.userId.caseInsensitiveCompare($0) == .orderedSame } ?? false
+        return isOwner && !hasOtherMemberSettlement
     }
 
     private var canEditTransaction: Bool {
         guard let detail else { return false }
-        return detail.canEdit ?? canDeleteTransaction
+        if detail.canEdit == true {
+            return true
+        }
+        return canDeleteTransaction
     }
 
     private var canManageTransaction: Bool {
@@ -106,14 +117,14 @@ struct SplitTransactionDetailView: View {
             }
             .padding(.horizontal, KosFlowMetrics.screenPadding)
             .padding(.top, 12)
-            .padding(.bottom, max(KosFlowMetrics.dockBottomClearance, 88))
+            .padding(.bottom, max(KosFlowMetrics.dockBottomClearance, 110))
         }
         .background(KosFlowColors.bgCanvas.ignoresSafeArea())
         .navigationTitle("Detail Patungan")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let detail, canManageTransaction {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
+                if let detail, canManageTransaction {
                     Menu {
                         if canEditTransaction {
                             Button {
@@ -133,20 +144,14 @@ struct SplitTransactionDetailView: View {
                             }
                         }
                     } label: {
-                        Group {
-                            if isPreparingEdit || isDeleting {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "ellipsis")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(KosFlowColors.textPrimary)
-                            }
+                        if isPreparingEdit || isDeleting {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(KosFlowColors.textPrimary)
                         }
-                        .frame(width: 34, height: 34)
-                        .background(KosFlowColors.bgCard)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
                     }
                     .disabled(isPreparingEdit || isDeleting)
                     .accessibilityLabel("Kelola patungan")

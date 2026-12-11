@@ -35,11 +35,11 @@ describe('v2.3 Hapus Catatan Transaksi (ACID Reversal Rules)', () => {
     });
   });
 
-  it('allows deleting unpaid split transactions and clears member debt back to zero', () => {
+  it('allows deleting unpaid split transactions (ignoring payer own share) and clears member debt back to zero', () => {
     assert.doesNotThrow(() =>
       assertTransactionSplitsDeletable([
-        { paidAmountIdr: 0, status: 'unpaid' },
-        { paidAmountIdr: 0, status: 'unpaid' },
+        { creditorMemberId: 'm1', debtorMemberId: 'm1', paidAmountIdr: 52_500, status: 'settled' },
+        { creditorMemberId: 'm1', debtorMemberId: 'm2', paidAmountIdr: 0, status: 'unpaid' },
       ])
     );
 

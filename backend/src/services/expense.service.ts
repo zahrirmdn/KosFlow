@@ -1710,6 +1710,8 @@ export async function deleteTransaction(
     const splitRows = await tx
       .select({
         id: expenseSplits.id,
+        creditorMemberId: expenseSplits.creditorMemberId,
+        debtorMemberId: expenseSplits.debtorMemberId,
         paidAmountIdr: expenseSplits.paidAmountIdr,
         status: expenseSplits.status,
       })

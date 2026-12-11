@@ -30,6 +30,23 @@ struct ScannedReceiptItem: Identifiable, Hashable, Sendable {
 struct ScannedReceiptResult: Sendable {
     let items: [ScannedReceiptItem]
     let detectedTotalIdr: Int64
+    let rawItemsSumIdr: Int64
+    let adjustmentSummary: String?
+    let detectedDate: Date?
+
+    init(
+        items: [ScannedReceiptItem],
+        detectedTotalIdr: Int64,
+        rawItemsSumIdr: Int64 = 0,
+        adjustmentSummary: String? = nil,
+        detectedDate: Date? = nil
+    ) {
+        self.items = items
+        self.detectedTotalIdr = detectedTotalIdr
+        self.rawItemsSumIdr = rawItemsSumIdr
+        self.adjustmentSummary = adjustmentSummary
+        self.detectedDate = detectedDate
+    }
 }
 
 enum ExpenseCategorySuggestion: String, Sendable {
@@ -41,10 +58,10 @@ enum ExpenseCategorySuggestion: String, Sendable {
 }
 
 struct PersonalReceiptScanResult: Sendable {
-    let merchantName: String?
     let detectedTotalIdr: Int64
     let items: [ScannedReceiptItem]
     let suggestedCategory: ExpenseCategorySuggestion
+    let detectedDate: Date?
     let rawLines: [String]
 }
 
@@ -74,17 +91,22 @@ enum ReceiptItemScanner {
     }
 
     private static let nonItemKeywords: [String] = [
-        "subtotal", "sub total", "sub-total",
-        "grand total", "total", "jml", "jumlah",
-        "ppn", "pb1", "pajak", "tax",
-        "tunai", "cash", "kembali", "kembalian", "change",
-        "diskon", "discount", "potongan", "voucher",
-        "service", "biaya layanan", "biaya admin", "biaya transaksi", "admin",
-        "qris", "debit", "kredit", "credit", "gopay", "ovo", "dana", "shopeepay",
+        "paid", "lunas",
+        "subtotal", "sub total", "sub-total", "total sum",
+        "total harus dibayar", "grand total", "total bayar", "total pembayaran",
+        "total tagihan", "jumlah dibayar", "net total", "nett total",
+        "total item", "total qty", "total menu", "total belanja", "total",
+        "voucher", "diskon", "discount", "trunc", "potongan", "hemat",
+        "biaya pengiriman", "pengiriman", "ongkir", "biaya layanan", "layanan", "service",
+        "pajak", "ppn", "pb1", "tax", "sudah termasuk pajak", "termasuk pajak",
+        "cash", "tunai", "jml", "jumlah", "kembalian", "kembali", "change",
+        "pembayaran", "spaylater", "gopay", "ovo", "dana", "qris", "shopeepay",
+        "debit", "kredit", "credit", "admin", "biaya admin", "biaya transaksi",
+        "no. pesanan", "no pesanan", "order id", "waktu", "catatan", "note",
         "terima kasih", "thank you", "kasir", "cashier",
         "ref.", "ref ", "no. ref", "referensi", "invoice", "struk",
-        "member", "poin", "point", "telp", "npwp",
-        "wib", "wita", "wit", "tanggal", "tgl", "waktu",
+        "member", "poin", "point", "telp", "no. telp", "whatsapp", "npwp", "barcode",
+        "wib", "wita", "wit", "tanggal", "tgl",
         "mandiri", "livin", "bca", "bri", "bni", "brimo", "seabank", "jago",
         "rekening", "sumber dana", "penerima", "pengirim", "nns", "rrn", "mid", "tid",
     ]
@@ -95,6 +117,57 @@ enum ReceiptItemScanner {
         "pembayaran berhasil", "pembelian berhasil", "ref. no", "no. ref",
         "no. referensi", "nomor referensi", "sumber dana", "rekening tujuan",
         "rekening asal", "detail transaksi", "biaya transaksi",
+    ]
+
+    private static let priorityOneTotalLabels: [String] = [
+        "total harus dibayar",
+        "grand total",
+        "total pembayaran",
+        "total bayar",
+        "total tagihan",
+        "jumlah dibayar",
+        "nett total",
+        "net total",
+        "lunas",
+    ]
+
+    private static let ignoredTotalLines: [String] = [
+        "total sum",
+        "subtotal",
+        "sub total",
+        "sub-total",
+        "total item",
+        "total qty",
+        "total menu",
+        "total diskon",
+        "total hemat",
+        "total potongan",
+    ]
+
+    private static let blockedNoiseRowTerms: [String] = [
+        "no. pesanan",
+        "no pesanan",
+        "order id",
+        "npwp",
+        "barcode",
+        "telp",
+        "no. telp",
+        "whatsapp",
+        "wa:",
+        "wa ",
+    ]
+
+    private static let blockedAmountRows: [String] = [
+        "kembalian",
+        "kembali",
+        "change",
+        "tunai",
+        "cash",
+        "diskon",
+        "discount",
+        "voucher",
+        "potongan",
+        "hemat",
     ]
 
     static func scan(imageData: Data) async throws -> ScannedReceiptResult {
@@ -110,32 +183,26 @@ enum ReceiptItemScanner {
     }
 
     static func parseClusteredRows(_ rows: [String]) -> ScannedReceiptResult {
-        var items: [ScannedReceiptItem] = []
-        var explicitTotalIdr: Int64 = 0
+        var rawItems: [ScannedReceiptItem] = []
 
         for rawRow in rows {
             let trimmed = rawRow.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.count >= 3 else { continue }
             let lower = trimmed.lowercased()
 
-            // Skip timestamps and date metadata rows
+            // Skip metadata, timestamps, dates, barcodes, phone/order numbers
+            if isNoiseMetadataRow(lower) { continue }
             if lower.range(of: #"\d{1,2}[:.]\d{2}[:.]\d{2}"#, options: .regularExpression) != nil { continue }
             if lower.range(of: #"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}"#, options: .regularExpression) != nil { continue }
 
-            guard let (namePart, priceIdr) = extractTrailingRupiah(from: trimmed),
+            guard let (namePart, priceIdr, isNegativeOrCrossed) = extractTrailingRupiahDetailed(from: trimmed),
+                  !isNegativeOrCrossed,
                   priceIdr >= 500 && priceIdr <= 50_000_000
             else {
                 continue
             }
 
-            if lower.contains("grand total") || lower.hasPrefix("total") || lower.contains(" total") {
-                if !lower.contains("subtotal") && !lower.contains("sub total") && priceIdr > explicitTotalIdr {
-                    explicitTotalIdr = priceIdr
-                }
-                continue
-            }
-
-            if nonItemKeywords.contains(where: { lower.contains($0) }) {
+            if containsWordKeyword(in: lower, keywords: nonItemKeywords) {
                 continue
             }
 
@@ -147,7 +214,7 @@ enum ReceiptItemScanner {
             let (finalName, qty) = extractQuantity(from: cleanedName)
             let unitPrice = qty > 1 ? (priceIdr / Int64(qty)) : priceIdr
 
-            items.append(
+            rawItems.append(
                 ScannedReceiptItem(
                     name: finalName,
                     quantity: qty,
@@ -158,14 +225,31 @@ enum ReceiptItemScanner {
             )
         }
 
-        let itemsSum = items.reduce(Int64(0)) { $0 + $1.subtotalIdr }
-        let resolvedTotal = explicitTotalIdr > 0 ? explicitTotalIdr : itemsSum
+        let rawItemsSum = rawItems.reduce(Int64(0)) { $0 + $1.subtotalIdr }
+        let finalPaymentTotal = extractFinalPaymentTotal(from: rows)
+        let resolvedTotal = finalPaymentTotal > 0 ? finalPaymentTotal : rawItemsSum
 
-        return ScannedReceiptResult(items: items, detectedTotalIdr: resolvedTotal)
+        let reconciled: (items: [ScannedReceiptItem], summary: String?)
+        if resolvedTotal > 0 && !rawItems.isEmpty && rawItemsSum != resolvedTotal {
+            reconciled = reconcileItems(rawItems, targetTotalIdr: resolvedTotal)
+        } else {
+            reconciled = (rawItems, nil)
+        }
+
+        let detectedDate = detectDate(from: rows)
+
+        return ScannedReceiptResult(
+            items: reconciled.items,
+            detectedTotalIdr: resolvedTotal,
+            rawItemsSumIdr: rawItemsSum,
+            adjustmentSummary: reconciled.summary,
+            detectedDate: detectedDate
+        )
     }
 
     /// Scans a receipt or QRIS / m-banking screenshot for quick personal expense entry:
-    /// extracts itemized lines, best total amount, likely merchant name, and category suggestion.
+    /// extracts itemized lines, best final total amount, detected date, and category suggestion.
+    /// Does NOT synthesize notes from noisy OCR lines.
     static func scanPersonalExpense(imageData: Data) async throws -> PersonalReceiptScanResult {
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -177,15 +261,22 @@ enum ReceiptItemScanner {
         let rows = clusterObservationsIntoRows(boxes)
         let isTransferReceipt = isBankOrWalletTransferReceipt(rows: rows)
         let itemized = isTransferReceipt
-            ? ScannedReceiptResult(items: [], detectedTotalIdr: 0)
+            ? ScannedReceiptResult(items: [], detectedTotalIdr: 0, detectedDate: detectDate(from: rows))
             : parseClusteredRows(rows)
-        let transferFallback = try? TransferOCRParser.parseLines(rows)
+
+        let priorityTotal = extractFinalPaymentTotal(from: rows)
+        let safeRowsForTransfer = rows.filter { row in
+            let lower = row.lowercased()
+            return !isNoiseMetadataRow(lower) && !isBlockedTotalRow(lower)
+        }
+        let transferFallback = try? TransferOCRParser.parseLines(
+            safeRowsForTransfer.isEmpty ? rows : safeRowsForTransfer
+        )
 
         let resolvedTotal: Int64
-        if isTransferReceipt {
-            let explicit = parseClusteredRows(rows).detectedTotalIdr
-            resolvedTotal = transferFallback?.extractedAmountIdr ?? explicit
-        } else if itemized.items.isEmpty {
+        if priorityTotal > 0 {
+            resolvedTotal = priorityTotal
+        } else if isTransferReceipt || itemized.items.isEmpty {
             resolvedTotal = transferFallback?.extractedAmountIdr ?? itemized.detectedTotalIdr
         } else if itemized.detectedTotalIdr > 0 {
             resolvedTotal = itemized.detectedTotalIdr
@@ -193,16 +284,305 @@ enum ReceiptItemScanner {
             resolvedTotal = transferFallback?.extractedAmountIdr ?? 0
         }
 
-        let merchant = detectMerchantName(from: rows)
-        let suggestion = suggestCategory(merchantName: merchant, rows: rows)
+        let suggestion = suggestCategory(rows: rows)
+        let detectedDate = itemized.detectedDate ?? detectDate(from: rows)
 
         return PersonalReceiptScanResult(
-            merchantName: merchant,
             detectedTotalIdr: resolvedTotal,
             items: itemized.items,
             suggestedCategory: suggestion,
+            detectedDate: detectedDate,
             rawLines: rows
         )
+    }
+
+    // MARK: - Priority Final Payment Total Extraction
+
+    static func extractFinalPaymentTotal(from rows: [String]) -> Int64 {
+        var priority1Candidates: [(specificity: Int, index: Int, amount: Int64)] = []
+        var priority2Candidates: [(index: Int, amount: Int64)] = []
+
+        for idx in rows.indices {
+            let trimmed = rows[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let lower = trimmed.lowercased()
+
+            if isNoiseMetadataRow(lower) { continue }
+
+            // Check Priority 1: "sudah termasuk pajak" (same line or preceding line)
+            if lower.contains("sudah termasuk pajak") || lower.contains("termasuk pajak") || lower.contains("incl. tax") {
+                if let sameLineAmt = extractValidPositiveAmount(in: trimmed), sameLineAmt >= 500 {
+                    priority1Candidates.append((specificity: 2, index: idx, amount: sameLineAmt))
+                } else if idx > 0 {
+                    let prev = rows[idx - 1]
+                    let prevLower = prev.lowercased()
+                    if !isNoiseMetadataRow(prevLower),
+                       !isBlockedTotalRow(prevLower),
+                       let prevAmt = extractValidPositiveAmount(in: prev),
+                       prevAmt >= 500 {
+                        priority1Candidates.append((specificity: 2, index: idx - 1, amount: prevAmt))
+                    }
+                }
+                continue
+            }
+
+            if isBlockedTotalRow(lower) { continue }
+
+            // Priority 1 labels
+            if let specificity = matchedPriorityOneSpecificity(in: lower) {
+                if let amount = extractAmountOnRowOrNext(rows: rows, index: idx), amount >= 500 {
+                    priority1Candidates.append((specificity: specificity, index: idx, amount: amount))
+                }
+                continue
+            }
+
+            // Priority 2: "TOTAL" excluding false totals ("TOTAL SUM", "SUBTOTAL", "TOTAL ITEM", etc.)
+            if isPriorityTwoTotalLine(lower) {
+                if let amount = extractAmountOnRowOrNext(rows: rows, index: idx), amount >= 500 {
+                    priority2Candidates.append((index: idx, amount: amount))
+                }
+            }
+        }
+
+        if let bestP1 = priority1Candidates.sorted(by: { lhs, rhs in
+            if lhs.specificity != rhs.specificity { return lhs.specificity > rhs.specificity }
+            return lhs.index > rhs.index
+        }).first {
+            return bestP1.amount
+        }
+
+        if let bestP2 = priority2Candidates.last {
+            return bestP2.amount
+        }
+
+        return 0
+    }
+
+    private static func matchedPriorityOneSpecificity(in lower: String) -> Int? {
+        for (idx, label) in priorityOneTotalLabels.enumerated() {
+            if lower.contains(label) {
+                return priorityOneTotalLabels.count - idx + 2
+            }
+        }
+        // Match standalone word "paid" (avoid matching "unpaid")
+        if lower.range(of: #"\bpaid\b"#, options: .regularExpression) != nil {
+            return 3
+        }
+        return nil
+    }
+
+    private static func isPriorityTwoTotalLine(_ lower: String) -> Bool {
+        if ignoredTotalLines.contains(where: { lower.contains($0) }) {
+            return false
+        }
+        return lower.range(of: #"\btotal\b"#, options: .regularExpression) != nil
+    }
+
+    private static func isBlockedTotalRow(_ lower: String) -> Bool {
+        if blockedAmountRows.contains(where: { containsWordKeyword(in: lower, keywords: [$0]) }) {
+            return true
+        }
+        // Reject standalone "JUMLAH" (cash tendered), unless it says "JUMLAH DIBAYAR" or "JUMLAH TAGIHAN"
+        if containsWordKeyword(in: lower, keywords: ["jumlah"]),
+           !lower.contains("jumlah dibayar"),
+           !lower.contains("jumlah tagihan") {
+            return true
+        }
+        return false
+    }
+
+    private static func isNoiseMetadataRow(_ lower: String) -> Bool {
+        blockedNoiseRowTerms.contains(where: { lower.contains($0) })
+    }
+
+    private static func extractAmountOnRowOrNext(rows: [String], index: Int) -> Int64? {
+        if let amt = extractValidPositiveAmount(in: rows[index]) {
+            return amt
+        }
+        if index + 1 < rows.count {
+            let next = rows[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            let nextLower = next.lowercased()
+            if !isNoiseMetadataRow(nextLower),
+               !isBlockedTotalRow(nextLower),
+               let amt = extractValidPositiveAmount(in: next) {
+                return amt
+            }
+        }
+        return nil
+    }
+
+    private static func extractValidPositiveAmount(in line: String) -> Int64? {
+        if let (_, value, isNegative) = extractTrailingRupiahDetailed(from: line),
+           !isNegative,
+           value <= 999_999_999 {
+            return value
+        }
+        return nil
+    }
+
+    // MARK: - Item vs Final Total Reconciliation
+
+    static func reconcileItems(
+        _ rawItems: [ScannedReceiptItem],
+        targetTotalIdr: Int64
+    ) -> (items: [ScannedReceiptItem], summary: String?) {
+        guard targetTotalIdr > 0, !rawItems.isEmpty else {
+            return (rawItems, nil)
+        }
+
+        let rawSum = rawItems.reduce(Int64(0)) { $0 + $1.subtotalIdr }
+        if rawSum == targetTotalIdr {
+            return (rawItems, nil)
+        }
+
+        if rawSum < targetTotalIdr {
+            let diff = targetTotalIdr - rawSum
+            var adjusted = rawItems
+            adjusted.append(
+                ScannedReceiptItem(
+                    name: "Ongkir / Biaya Tambahan",
+                    quantity: 1,
+                    unitPriceIdr: diff,
+                    subtotalIdr: diff,
+                    assignedMemberId: nil
+                )
+            )
+            let summary = "Total akhir \(RupiahFormatter.string(from: targetTotalIdr)) (termasuk biaya/ongkir \(RupiahFormatter.string(from: diff)))."
+            return (adjusted, summary)
+        }
+
+        // rawSum > targetTotalIdr (e.g. voucher / discount applied on ShopeeFood/minimarket)
+        // Proportionally distribute targetTotalIdr across items in integer IDR so sum == targetTotalIdr exactly.
+        let discountIdr = rawSum - targetTotalIdr
+        var adjusted: [ScannedReceiptItem] = []
+        var allocatedSum: Int64 = 0
+        var largestIndex = 0
+        var largestValue: Int64 = -1
+
+        for (index, item) in rawItems.enumerated() {
+            let scaled = max(Int64(1), (item.subtotalIdr * targetTotalIdr) / rawSum)
+            allocatedSum += scaled
+            if scaled > largestValue {
+                largestValue = scaled
+                largestIndex = index
+            }
+            let qty = max(1, item.quantity)
+            adjusted.append(
+                ScannedReceiptItem(
+                    id: item.id,
+                    name: item.name,
+                    quantity: qty,
+                    unitPriceIdr: scaled / Int64(qty),
+                    subtotalIdr: scaled,
+                    assignedMemberId: item.assignedMemberId
+                )
+            )
+        }
+
+        let remainder = targetTotalIdr - allocatedSum
+        if remainder != 0, adjusted.indices.contains(largestIndex) {
+            let updatedSubtotal = max(Int64(1), adjusted[largestIndex].subtotalIdr + remainder)
+            let qty = max(1, adjusted[largestIndex].quantity)
+            adjusted[largestIndex].subtotalIdr = updatedSubtotal
+            adjusted[largestIndex].unitPriceIdr = updatedSubtotal / Int64(qty)
+        }
+
+        let summary = "Total akhir \(RupiahFormatter.string(from: targetTotalIdr)) (setelah diskon -\(RupiahFormatter.string(from: discountIdr)) dari subtotal \(RupiahFormatter.string(from: rawSum)))."
+        return (adjusted, summary)
+    }
+
+    // MARK: - Indonesian & ISO Date Extraction
+
+    static func detectDate(from rows: [String]) -> Date? {
+        var wibCalendar = Calendar(identifier: .gregorian)
+        wibCalendar.timeZone = TimeZone(identifier: "Asia/Jakarta") ?? .current
+
+        let monthMap: [String: Int] = [
+            "jan": 1, "januari": 1, "january": 1,
+            "feb": 2, "februari": 2, "february": 2,
+            "mar": 3, "maret": 3, "march": 3,
+            "apr": 4, "april": 4,
+            "mei": 5, "may": 5,
+            "jun": 6, "juni": 6, "june": 6,
+            "jul": 7, "juli": 7, "july": 7,
+            "agu": 8, "agt": 8, "agustus": 8, "aug": 8, "august": 8,
+            "sep": 9, "sept": 9, "september": 9,
+            "okt": 10, "oktober": 10, "oct": 10, "october": 10,
+            "nov": 11, "november": 11,
+            "des": 12, "desember": 12, "dec": 12, "december": 12,
+        ]
+
+        func makeDate(year: Int, month: Int, day: Int) -> Date? {
+            guard (2020...2035).contains(year),
+                  (1...12).contains(month),
+                  (1...31).contains(day)
+            else { return nil }
+            var comps = DateComponents()
+            comps.year = year
+            comps.month = month
+            comps.day = day
+            comps.hour = 12
+            comps.minute = 0
+            comps.second = 0
+            guard let candidate = wibCalendar.date(from: comps) else { return nil }
+            let verified = wibCalendar.dateComponents([.year, .month, .day], from: candidate)
+            guard verified.year == year, verified.month == month, verified.day == day else {
+                return nil
+            }
+            return candidate
+        }
+
+        let isoRegex = try? NSRegularExpression(pattern: #"\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b"#)
+        let dmyRegex = try? NSRegularExpression(pattern: #"\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b"#)
+        let namedMonthRegex = try? NSRegularExpression(
+            pattern: #"\b(\d{1,2})\s+([A-Za-z]{3,10})\s+(20\d{2})\b"#,
+            options: [.caseInsensitive]
+        )
+
+        for rawLine in rows {
+            let nsLine = rawLine as NSString
+            let fullRange = NSRange(location: 0, length: nsLine.length)
+
+            if let match = isoRegex?.firstMatch(in: rawLine, range: fullRange),
+               match.numberOfRanges >= 4,
+               let y = Int(nsLine.substring(with: match.range(at: 1))),
+               let m = Int(nsLine.substring(with: match.range(at: 2))),
+               let d = Int(nsLine.substring(with: match.range(at: 3))),
+               let date = makeDate(year: y, month: m, day: d) {
+                return date
+            }
+
+            if let match = namedMonthRegex?.firstMatch(in: rawLine, range: fullRange),
+               match.numberOfRanges >= 4,
+               let d = Int(nsLine.substring(with: match.range(at: 1))),
+               let m = monthMap[nsLine.substring(with: match.range(at: 2)).lowercased()],
+               let y = Int(nsLine.substring(with: match.range(at: 3))),
+               let date = makeDate(year: y, month: m, day: d) {
+                return date
+            }
+
+            if let match = dmyRegex?.firstMatch(in: rawLine, range: fullRange),
+               match.numberOfRanges >= 4,
+               let first = Int(nsLine.substring(with: match.range(at: 1))),
+               let second = Int(nsLine.substring(with: match.range(at: 2))),
+               var year = Int(nsLine.substring(with: match.range(at: 3))) {
+                if year < 100 { year += 2000 }
+                // Handle both DD-MM-YYYY and rare MM-DD-YYYY if second > 12
+                let day: Int
+                let month: Int
+                if second <= 12 {
+                    day = first
+                    month = second
+                } else {
+                    day = second
+                    month = first
+                }
+                if let date = makeDate(year: year, month: month, day: day) {
+                    return date
+                }
+            }
+        }
+        return nil
     }
 
     static func isBankOrWalletTransferReceipt(rows: [String]) -> Bool {
@@ -211,61 +591,8 @@ enum ReceiptItemScanner {
         return hits >= 1
     }
 
-    static func detectMerchantName(from rows: [String]) -> String? {
-        let ignoredHeaders: [String] = [
-            "pembayaran berhasil", "transaksi berhasil", "transfer berhasil", "berhasil",
-            "sukses", "receipt", "struk", "nota", "invoice", "salinan", "copy",
-            "selamat datang", "welcome", "terima kasih", "thank you", "qris",
-            "rincian transaksi", "detail transaksi", "bukti transaksi", "bukti bayar",
-            "nominal", "total bayar", "total", "subtotal", "jumlah", "tanggal", "waktu",
-        ]
-
-        for rawLine in rows.prefix(8) {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.count >= 3 else { continue }
-            let lower = trimmed.lowercased()
-
-            // Check explicit merchant labels like "Merchant: Kopi Kenangan" or "Bayar ke Warung Mba Yanti"
-            for prefix in ["merchant:", "merchant ", "kepada:", "kepada ", "penerima:", "bayar ke ", "toko "] {
-                if lower.hasPrefix(prefix) {
-                    let rest = String(trimmed.dropFirst(prefix.count))
-                        .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
-                    if rest.count >= 2 && rest.rangeOfCharacter(from: .letters) != nil {
-                        return String(rest.prefix(42))
-                    }
-                }
-            }
-
-            if ignoredHeaders.contains(where: { lower == $0 || lower.hasPrefix($0 + " ") }) {
-                continue
-            }
-
-            // Skip currency amounts, timestamps, dates, status bars, phone numbers
-            if lower.hasPrefix("rp") || lower.hasPrefix("idr") { continue }
-            if lower.range(of: #"^\d{1,2}[:.]\d{2}"#, options: .regularExpression) != nil { continue }
-            if lower.range(of: #"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}"#, options: .regularExpression) != nil { continue }
-            if lower.contains("telp") || lower.contains("npwp") || lower.hasPrefix("+62") || lower.hasPrefix("08") {
-                continue
-            }
-            if trimmed.rangeOfCharacter(from: .letters) == nil { continue }
-
-            // Strip any trailing price if the top line accidentally merged with a number
-            let candidate: String
-            if let (nameOnly, _) = extractTrailingRupiah(from: trimmed) {
-                candidate = cleanItemName(nameOnly)
-            } else {
-                candidate = trimmed.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
-            }
-
-            if candidate.count >= 3 && candidate.rangeOfCharacter(from: .letters) != nil {
-                return String(candidate.prefix(42))
-            }
-        }
-        return nil
-    }
-
-    static func suggestCategory(merchantName: String?, rows: [String]) -> ExpenseCategorySuggestion {
-        let corpus = ([merchantName ?? ""] + rows.prefix(24))
+    static func suggestCategory(rows: [String]) -> ExpenseCategorySuggestion {
+        let corpus = rows.prefix(24)
             .joined(separator: " ")
             .lowercased()
 
@@ -409,12 +736,34 @@ enum ReceiptItemScanner {
         }
     }
 
-    // MARK: - Line Parsers (Rupiah & Quantity)
+    // MARK: - Line Parsers (Rupiah, Negative Guard & Quantity)
 
-    private static func extractTrailingRupiah(from line: String) -> (String, Int64)? {
+    private static func containsWordKeyword(in lowerLine: String, keywords: [String]) -> Bool {
+        for keyword in keywords {
+            if keyword.contains(" ") || keyword.contains(".") || keyword.contains("-") {
+                if lowerLine.contains(keyword) {
+                    return true
+                }
+            } else {
+                let escaped = NSRegularExpression.escapedPattern(for: keyword)
+                if lowerLine.range(of: "\\b\(escaped)\\b", options: .regularExpression) != nil {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func extractTrailingRupiahDetailed(
+        from line: String
+    ) -> (prefix: String, value: Int64, isNegativeOrCrossed: Bool)? {
+        // Ignore combining strikethrough Unicode characters
+        if line.unicodeScalars.contains(where: { $0.value == 0x0336 || $0.value == 0x0335 }) {
+            return nil
+        }
+
         // Require either an explicit "Rp" prefix OR a formatted thousands separator (e.g. "25.000", "25,000")
-        // so bare reference IDs, masked bank account digits, or years are never treated as prices.
-        let pattern = #"(?:rp\.?\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,8})|(\d{1,3}(?:[.,]\d{3})+))(?:[.,]00)?(?:\s*,-)?\s*$"#
+        let pattern = #"(?:rp\.?\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,9})|(\d{1,3}(?:[.,]\d{3})+))(?:[.,]00)?(?:\s*,-)?\s*$"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return nil
         }
@@ -434,15 +783,18 @@ enum ReceiptItemScanner {
 
         let digitsRaw = nsLine.substring(with: groupRange)
         let digitsOnly = digitsRaw.filter(\.isNumber)
-        guard let value = Int64(digitsOnly), value > 0 else { return nil }
+        guard digitsOnly.count <= 9, let value = Int64(digitsOnly), value > 0 else {
+            return nil
+        }
 
         let prefix = nsLine.substring(to: match.range(at: 0).location)
-        return (prefix, value)
+        let trimmedPrefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isNegative = trimmedPrefix.hasSuffix("-") || trimmedPrefix.hasSuffix("–") || trimmedPrefix.hasSuffix("(")
+        return (prefix, value, isNegative)
     }
 
     private static func cleanItemName(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Remove trailing currency cues or unit price fragments left after price extraction
         if let rpRange = text.range(of: #"(?i)\s*rp\.?\s*$"#, options: .regularExpression) {
             text.removeSubrange(rpRange)
         }
@@ -450,7 +802,6 @@ enum ReceiptItemScanner {
     }
 
     private static func extractQuantity(from name: String) -> (String, Int) {
-        // Matches "2x Ayam Bakar", "Ayam Bakar x2", or "2 pcs Ayam"
         if let leadRegex = try? NSRegularExpression(pattern: #"^(\d{1,2})\s*[xX*]\s+(.+)$"#),
            let match = leadRegex.firstMatch(in: name, range: NSRange(location: 0, length: (name as NSString).length)),
            match.numberOfRanges >= 3 {

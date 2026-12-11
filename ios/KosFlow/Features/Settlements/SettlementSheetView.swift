@@ -329,6 +329,7 @@ struct SettlementSheetView: View {
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
+            BiometricLockManager.shared.suppressNextBackgroundLock()
             Task { await processReceiptPhoto(newItem) }
         }
         .sheet(item: $settlementToReject) { item in

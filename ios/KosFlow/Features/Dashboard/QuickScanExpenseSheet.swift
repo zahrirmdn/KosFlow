@@ -47,6 +47,8 @@ struct QuickScanExpenseSheet: View {
     @State private var selectedCategoryName: String? = nil
     @State private var isSuggestedCategory = false
     @State private var note: String = ""
+    @State private var occurredAt: Date = Date()
+    @State private var detectedReceiptDate: Date? = nil
     @State private var scannedItems: [ScannedReceiptItem] = []
     @State private var isItemsExpanded = false
 
@@ -136,6 +138,7 @@ struct QuickScanExpenseSheet: View {
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
+            BiometricLockManager.shared.suppressNextBackgroundLock()
             Task { await handlePickedPhotoItem(newItem) }
         }
         .fullScreenCover(isPresented: $showFullImagePreview) {
@@ -616,7 +619,7 @@ struct QuickScanExpenseSheet: View {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(KosFlowColors.semanticSuccess)
-                    Text(note.isEmpty ? "Struk Terbaca" : note)
+                    Text("Struk Terbaca")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(KosFlowColors.textPrimary)
                         .lineLimit(1)
@@ -735,12 +738,30 @@ struct QuickScanExpenseSheet: View {
 
             KosFlowFieldDivider()
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Catatan / Merchant")
+            HStack(spacing: 12) {
+                Text("Tanggal")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(KosFlowColors.textSecondary)
 
-                TextField("Nama toko / keterangan (opsional)", text: $note)
+                Spacer()
+
+                DatePicker(
+                    "Tanggal Transaksi",
+                    selection: $occurredAt,
+                    displayedComponents: [.date]
+                )
+                .labelsHidden()
+                .environment(\.locale, Locale(identifier: "id_ID"))
+            }
+
+            KosFlowFieldDivider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Catatan")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+
+                TextField("Tambahkan catatan (opsional)", text: $note)
                     .font(.system(size: 14))
                     .padding(12)
                     .background(KosFlowColors.bgInset)
@@ -858,6 +879,8 @@ struct QuickScanExpenseSheet: View {
         scannedItems = []
         amountText = ""
         note = ""
+        occurredAt = Date()
+        detectedReceiptDate = nil
         withAnimation(.easeInOut(duration: 0.22)) {
             stage = .camera
         }
@@ -915,29 +938,58 @@ struct QuickScanExpenseSheet: View {
                 amountText = ""
             }
 
-            if let merchant = result.merchantName, !merchant.isEmpty {
-                note = merchant
+            // Do not auto-populate note with noisy OCR text; user fills it optionally.
+            detectedReceiptDate = result.detectedDate
+            if let detectedDate = result.detectedDate {
+                occurredAt = detectedDate
+            } else {
+                occurredAt = Date()
             }
 
             applySuggestedCategory(result.suggestedCategory)
 
-            if !result.items.isEmpty {
-                scanSummarySubtitle = "\(result.items.count) item terdeteksi • bisa diedit manual"
-            } else if result.detectedTotalIdr > 0 {
-                scanSummarySubtitle = "Nominal terbaca dari bukti bayar"
+            let dateSummaryText = result.detectedDate.map {
+                "Tanggal struk: \(Self.formattedReceiptDate($0))"
+            }
+
+            if result.detectedTotalIdr > 0 {
+                if let dateSummaryText {
+                    scanSummarySubtitle = result.items.isEmpty
+                        ? dateSummaryText
+                        : "\(dateSummaryText) • \(result.items.count) item"
+                } else {
+                    scanSummarySubtitle = result.items.isEmpty
+                        ? "Nominal siap disimpan"
+                        : "Nominal siap disimpan • \(result.items.count) item"
+                }
             } else {
-                scanSummarySubtitle = "Lengkapi nominal transaksi secara manual"
+                scanSummarySubtitle = dateSummaryText ?? "Lengkapi nominal transaksi secara manual"
                 errorMessage = "Nominal belum terdeteksi otomatis. Silakan ketik nominalnya secara manual."
             }
 
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
             scannedItems = []
+            detectedReceiptDate = nil
+            occurredAt = Date()
             scanSummarySubtitle = "Isi detail transaksi secara manual"
             applySuggestedCategory(.other)
             errorMessage = error.localizedDescription
         }
         isScanning = false
+    }
+
+    private static let receiptDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "id_ID")
+        formatter.timeZone = TimeZone(identifier: "Asia/Jakarta") ?? .current
+        formatter.dateFormat = "d MMM yyyy"
+        return formatter
+    }()
+
+    private static func formattedReceiptDate(_ date: Date) -> String {
+        receiptDateFormatter.string(from: date)
     }
 
     private func applySuggestedCategory(_ suggestion: ExpenseCategorySuggestion) {
@@ -994,6 +1046,10 @@ struct QuickScanExpenseSheet: View {
                 )
             }
 
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime]
+        let occurredAtISO = isoFormatter.string(from: occurredAt)
+
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let payload = CreateTransactionRequest(
             type: .expense,
@@ -1007,7 +1063,7 @@ struct QuickScanExpenseSheet: View {
             receiptUrl: uploadedReceiptUrl,
             source: .app,
             idempotencyKey: UUID().uuidString,
-            occurredAt: nil,
+            occurredAt: occurredAtISO,
             splitMethod: nil,
             participantMemberIds: nil,
             exactAllocations: nil,

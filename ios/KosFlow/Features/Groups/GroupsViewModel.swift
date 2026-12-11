@@ -159,6 +159,7 @@ final class GroupDetailViewModel {
         totalAmountIdr: Int64,
         note: String?,
         receiptUrl: String? = nil,
+        occurredAt: Date? = nil,
         splitMethod: SplitMethod,
         participantMemberIds: [String],
         exactAllocations: [ExactAllocationRequest],
@@ -166,6 +167,11 @@ final class GroupDetailViewModel {
     ) async -> Bool {
         errorMessage = nil
         do {
+            let occurredAtISO: String? = occurredAt.map { date in
+                let f = ISO8601DateFormatter()
+                f.formatOptions = [.withInternetDateTime]
+                return f.string(from: date)
+            }
             let request = CreateTransactionRequest(
                 type: .groupSplit,
                 walletId: walletId,
@@ -174,11 +180,11 @@ final class GroupDetailViewModel {
                 categoryId: nil,
                 groupId: group.id,
                 totalAmountIdr: totalAmountIdr,
-                note: note?.isEmpty == true ? nil : note,
+                note: note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : note?.trimmingCharacters(in: .whitespacesAndNewlines),
                 receiptUrl: receiptUrl,
                 source: .app,
                 idempotencyKey: UUID().uuidString,
-                occurredAt: nil,
+                occurredAt: occurredAtISO,
                 splitMethod: splitMethod,
                 participantMemberIds: splitMethod == .equal ? participantMemberIds : nil,
                 exactAllocations: splitMethod == .exact ? exactAllocations : nil,
@@ -186,7 +192,52 @@ final class GroupDetailViewModel {
             )
             _ = try await APIClient.shared.createTransaction(request)
             await load()
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
             successMessage = "Patungan berhasil dicatat."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func updateGroupSplitExpense(
+        transactionId: String,
+        walletId: String,
+        totalAmountIdr: Int64,
+        note: String?,
+        receiptUrl: String? = nil,
+        occurredAt: Date? = nil,
+        splitMethod: SplitMethod,
+        participantMemberIds: [String],
+        exactAllocations: [ExactAllocationRequest],
+        items: [TransactionItemInputRequest]? = nil
+    ) async -> Bool {
+        errorMessage = nil
+        do {
+            let occurredAtISO: String? = occurredAt.map { date in
+                let f = ISO8601DateFormatter()
+                f.formatOptions = [.withInternetDateTime]
+                return f.string(from: date)
+            }
+            let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let payload = UpdateTransactionRequest(
+                walletId: walletId,
+                totalAmountIdr: totalAmountIdr,
+                note: trimmedNote.isEmpty ? nil : trimmedNote,
+                clearNote: trimmedNote.isEmpty,
+                receiptUrl: receiptUrl,
+                occurredAt: occurredAtISO,
+                splitMethod: splitMethod,
+                participantMemberIds: splitMethod == .equal ? participantMemberIds : nil,
+                exactAllocations: splitMethod == .exact ? exactAllocations : nil,
+                items: (items?.isEmpty == false) ? items : nil,
+                clearItems: items?.isEmpty ?? true
+            )
+            _ = try await APIClient.shared.updateTransaction(id: transactionId, payload: payload)
+            await load()
+            NotificationCenter.default.post(name: .kosFlowTransactionsDidChange, object: nil)
+            successMessage = "Patungan berhasil diperbarui."
             return true
         } catch {
             errorMessage = error.localizedDescription

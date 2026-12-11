@@ -912,32 +912,43 @@ struct GroupSplitExpenseSheet: View {
     var availableGroups: [GroupDTO] = []
     @Binding var selectedGroupId: String
     var onSelectGroup: ((GroupDTO) -> Void)? = nil
+    var editingDetail: TransactionDetailResponse? = nil
+    var onUpdated: (() -> Void)? = nil
 
     @State private var selectedWalletId: String = ""
     @State private var totalAmountText: String = ""
     @State private var note: String = ""
+    @State private var occurredAt: Date = Date()
     @State private var splitMethod: SplitMethod = .equal
     @State private var selectedMemberIds: Set<String> = []
     @State private var exactAmountTexts: [String: String] = [:]
     @State private var selectedReceiptPhoto: PhotosPickerItem?
     @State private var receiptUIImage: UIImage?
+    @State private var existingReceiptUrl: String?
     @State private var isScanningReceipt = false
     @State private var receiptScanStatus: String?
     @State private var draftItems: [ScannedReceiptItem] = []
     @State private var isSaving = false
+    @State private var didApplyInitialState = false
+
+    private var isEditing: Bool { editingDetail != nil }
 
     init(
         viewModel: GroupDetailViewModel,
         currentUserId: String? = nil,
         availableGroups: [GroupDTO] = [],
         selectedGroupId: Binding<String> = .constant(""),
-        onSelectGroup: ((GroupDTO) -> Void)? = nil
+        onSelectGroup: ((GroupDTO) -> Void)? = nil,
+        editingDetail: TransactionDetailResponse? = nil,
+        onUpdated: (() -> Void)? = nil
     ) {
         self.viewModel = viewModel
         self.currentUserId = currentUserId
         self.availableGroups = availableGroups
         self._selectedGroupId = selectedGroupId
         self.onSelectGroup = onSelectGroup
+        self.editingDetail = editingDetail
+        self.onUpdated = onUpdated
     }
 
     private var activeMembers: [MemberBalanceDTO] {
@@ -1037,10 +1048,10 @@ struct GroupSplitExpenseSheet: View {
 
     var body: some View {
         KosFlowSheetScaffold(
-            title: "Catat Patungan",
+            title: isEditing ? "Edit Patungan" : "Catat Patungan",
             onClose: { dismiss() },
             errorMessage: viewModel.errorMessage,
-            primaryTitle: "Simpan Patungan",
+            primaryTitle: isEditing ? "Simpan Perubahan" : "Simpan Patungan",
             primaryStyle: .dark,
             isPrimaryLoading: isSaving,
             isPrimaryDisabled: !isFormValid,
@@ -1101,12 +1112,30 @@ struct GroupSplitExpenseSheet: View {
 
                 KosFlowFieldDivider()
 
+                HStack(spacing: 12) {
+                    Text("Tanggal Transaksi")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(KosFlowColors.textSecondary)
+
+                    Spacer()
+
+                    DatePicker(
+                        "Tanggal Transaksi",
+                        selection: $occurredAt,
+                        displayedComponents: [.date]
+                    )
+                    .labelsHidden()
+                    .environment(\.locale, Locale(identifier: "id_ID"))
+                }
+
+                KosFlowFieldDivider()
+
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Keterangan")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(KosFlowColors.textSecondary)
 
-                    TextField("Mis. Listrik, Galon, WiFi Kos", text: $note)
+                    TextField("Tambahkan catatan (opsional)", text: $note)
                         .font(.system(size: 14))
                         .padding(12)
                         .background(KosFlowColors.bgInset)
@@ -1276,16 +1305,10 @@ struct GroupSplitExpenseSheet: View {
             )
         }
         .onAppear {
-            if selectedWalletId.isEmpty {
-                selectedWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
-                    ?? viewModel.wallets.first?.id
-                    ?? ""
-            }
-            if selectedMemberIds.isEmpty {
-                selectedMemberIds = Set(activeMembers.map(\.memberId))
-            }
+            applyInitialStateIfNeeded()
         }
         .onChange(of: viewModel.group.id) { _, _ in
+            guard !isEditing else { return }
             selectedMemberIds = Set(activeMembers.map(\.memberId))
             exactAmountTexts = [:]
             for idx in draftItems.indices {
@@ -1294,6 +1317,7 @@ struct GroupSplitExpenseSheet: View {
         }
         .onChange(of: selectedReceiptPhoto) { _, newPhoto in
             guard let newPhoto else { return }
+            BiometricLockManager.shared.suppressNextBackgroundLock()
             Task { await handlePickedReceipt(newPhoto) }
         }
     }
@@ -1511,22 +1535,127 @@ struct GroupSplitExpenseSheet: View {
                 receiptUIImage = image
             }
             let scanResult = try await ReceiptItemScanner.scan(imageData: data)
+            if let detectedDate = scanResult.detectedDate {
+                occurredAt = detectedDate
+            }
+
+            if scanResult.detectedTotalIdr > 0 {
+                totalAmountText = String(scanResult.detectedTotalIdr)
+            }
+
             if !scanResult.items.isEmpty {
                 draftItems = scanResult.items
-                if (Int64(totalAmountText) ?? 0) == 0, scanResult.detectedTotalIdr > 0 {
-                    totalAmountText = String(scanResult.detectedTotalIdr)
+                if let adjustment = scanResult.adjustmentSummary {
+                    receiptScanStatus = "\(scanResult.items.count) item • \(adjustment)"
+                } else {
+                    receiptScanStatus = "Terdeteksi \(scanResult.items.count) item. Tap 'Patungan' untuk menandai item khusus."
                 }
-                receiptScanStatus = "Terdeteksi \(scanResult.items.count) item. Tap 'Patungan' untuk menandai item khusus."
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {
-                if (Int64(totalAmountText) ?? 0) == 0, scanResult.detectedTotalIdr > 0 {
-                    totalAmountText = String(scanResult.detectedTotalIdr)
-                }
-                receiptScanStatus = "Baris item tidak terbaca otomatis. Anda dapat menambah item secara manual."
+                receiptScanStatus = scanResult.detectedTotalIdr > 0
+                    ? "Total akhir \(RupiahFormatter.string(from: scanResult.detectedTotalIdr)) terdeteksi. Tambah item manual jika perlu."
+                    : "Baris item tidak terbaca otomatis. Anda dapat menambah item secara manual."
             }
         } catch {
             receiptScanStatus = error.localizedDescription
         }
+    }
+
+    private func applyInitialStateIfNeeded() {
+        guard !didApplyInitialState else { return }
+        didApplyInitialState = true
+
+        if let detail = editingDetail {
+            let tx = detail.transaction
+            totalAmountText = String(tx.totalAmountIdr)
+            selectedWalletId = tx.walletId
+            note = tx.note ?? ""
+            existingReceiptUrl = tx.receiptUrl
+            if let parsedDate = parseISODate(tx.occurredAt) {
+                occurredAt = parsedDate
+            }
+
+            draftItems = detail.items.map { item in
+                ScannedReceiptItem(
+                    name: item.name,
+                    quantity: item.quantity,
+                    unitPriceIdr: item.unitPriceIdr,
+                    subtotalIdr: item.subtotalIdr,
+                    assignedMemberId: item.assignedMemberId
+                )
+            }
+
+            var participantSet = Set(detail.splits.map(\.debtorMemberId))
+            if tx.personalShareIdr > 0, let payerId = detail.payer.memberId {
+                participantSet.insert(payerId)
+            }
+            for item in detail.items {
+                if let assignee = item.assignedMemberId {
+                    participantSet.insert(assignee)
+                }
+            }
+            if participantSet.isEmpty {
+                participantSet = Set(activeMembers.map(\.memberId))
+            }
+            selectedMemberIds = participantSet
+
+            var amountsByMember: [String: Int64] = [:]
+            for split in detail.splits {
+                amountsByMember[split.debtorMemberId] = split.owedAmountIdr
+            }
+            if let payerId = detail.payer.memberId, tx.personalShareIdr > 0 {
+                amountsByMember[payerId] = tx.personalShareIdr
+            }
+            for (memberId, amt) in amountsByMember {
+                exactAmountTexts[memberId] = String(amt)
+            }
+
+            // Detect whether original shares match equal/itemized mode; if not, open directly in .exact mode
+            let hasItems = !detail.items.isEmpty
+            let sharesMatchEqual: Bool
+            if hasItems {
+                let assignedSum = detail.items.compactMap { $0.assignedMemberId != nil ? $0.subtotalIdr : nil }.reduce(0, +)
+                let sharedPool = max(0, tx.totalAmountIdr - assignedSum)
+                let count = Int64(max(1, participantSet.count))
+                let base = sharedPool / count
+                let rem = sharedPool - base * count
+                sharesMatchEqual = participantSet.allSatisfy { mId in
+                    let assigned = detail.items.filter { $0.assignedMemberId == mId }.reduce(0) { $0 + $1.subtotalIdr }
+                    let expected = assigned + base + (mId == detail.payer.memberId ? rem : 0)
+                    let actual = amountsByMember[mId] ?? 0
+                    return abs(expected - actual) <= 1
+                }
+            } else {
+                let count = Int64(max(1, participantSet.count))
+                let base = tx.totalAmountIdr / count
+                let rem = tx.totalAmountIdr - base * count
+                sharesMatchEqual = participantSet.allSatisfy { mId in
+                    let expected = base + (mId == detail.payer.memberId ? rem : 0)
+                    let actual = amountsByMember[mId] ?? 0
+                    return abs(expected - actual) <= 1
+                }
+            }
+            splitMethod = sharesMatchEqual ? .equal : .exact
+            return
+        }
+
+        if selectedWalletId.isEmpty {
+            selectedWalletId = viewModel.wallets.first(where: { $0.isDefault })?.id
+                ?? viewModel.wallets.first?.id
+                ?? ""
+        }
+        if selectedMemberIds.isEmpty {
+            selectedMemberIds = Set(activeMembers.map(\.memberId))
+        }
+    }
+
+    private func parseISODate(_ raw: String) -> Date? {
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFrac.date(from: raw) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: raw)
     }
 
     private func toggleMember(_ memberId: String) {
@@ -1563,29 +1692,50 @@ struct GroupSplitExpenseSheet: View {
         }
 
         isSaving = true
-        var uploadedReceiptURL: String? = nil
+        var uploadedReceiptURL: String? = existingReceiptUrl
         if let receiptUIImage {
             if case .uploaded(_, let publicUrl) = await ImageUploadService.shared.uploadReceiptImage(receiptUIImage) {
                 uploadedReceiptURL = publicUrl
             }
         }
 
-        let ok = await viewModel.createGroupSplitExpense(
-            walletId: selectedWalletId,
-            totalAmountIdr: totalAmountIdr,
-            note: note,
-            receiptUrl: uploadedReceiptURL,
-            splitMethod: splitMethod,
-            participantMemberIds: Array(selectedMemberIds),
-            exactAllocations: allocations,
-            items: validItems.isEmpty ? nil : validItems
-        )
+        let ok: Bool
+        if let editing = editingDetail {
+            ok = await viewModel.updateGroupSplitExpense(
+                transactionId: editing.transaction.id,
+                walletId: selectedWalletId,
+                totalAmountIdr: totalAmountIdr,
+                note: note,
+                receiptUrl: uploadedReceiptURL,
+                occurredAt: occurredAt,
+                splitMethod: splitMethod,
+                participantMemberIds: Array(selectedMemberIds),
+                exactAllocations: allocations,
+                items: validItems
+            )
+        } else {
+            ok = await viewModel.createGroupSplitExpense(
+                walletId: selectedWalletId,
+                totalAmountIdr: totalAmountIdr,
+                note: note,
+                receiptUrl: uploadedReceiptURL,
+                occurredAt: occurredAt,
+                splitMethod: splitMethod,
+                participantMemberIds: Array(selectedMemberIds),
+                exactAllocations: allocations,
+                items: validItems.isEmpty ? nil : validItems
+            )
+        }
         isSaving = false
         if ok {
-            feedbackCenter.showSuccess(
-                title: "Patungan Tercatat",
-                message: "Tagihan patungan sebesar \(RupiahFormatter.string(from: totalAmountIdr)) telah dibagikan ke \(selectedMemberIds.count) peserta."
-            )
+            if isEditing {
+                onUpdated?()
+            } else {
+                feedbackCenter.showSuccess(
+                    title: "Patungan Tercatat",
+                    message: "Tagihan patungan sebesar \(RupiahFormatter.string(from: totalAmountIdr)) telah dibagikan ke \(selectedMemberIds.count) peserta."
+                )
+            }
             dismiss()
         }
     }

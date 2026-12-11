@@ -214,15 +214,21 @@ struct BiometricLockView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: lockManager.lastAuthError)
         .animation(.easeInOut(duration: 0.25), value: lockManager.hasFailedBiometricAttempt)
-        .task(id: canAutoPrompt && scenePhase == .active) {
-            guard canAutoPrompt, scenePhase == .active, !didAutoPromptForCurrentLock else { return }
+        .task(id: canAutoPrompt) {
+            guard canAutoPrompt,
+                  UIApplication.shared.applicationState == .active,
+                  !didAutoPromptForCurrentLock
+            else { return }
             didAutoPromptForCurrentLock = true
             _ = await lockManager.unlock()
         }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background {
-                didAutoPromptForCurrentLock = false
-            }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard canAutoPrompt, !didAutoPromptForCurrentLock else { return }
+            didAutoPromptForCurrentLock = true
+            Task { _ = await lockManager.unlock() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            didAutoPromptForCurrentLock = false
         }
     }
 }

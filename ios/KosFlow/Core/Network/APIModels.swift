@@ -1102,6 +1102,91 @@ struct TransactionDetailResponse: Codable, Sendable {
     let splits: [TransactionSplitDetailDTO]
     let viewerMemberId: String?
     let canDelete: Bool?
+    let canEdit: Bool?
+}
+
+struct UpdateTransactionRequest: Encodable, Sendable {
+    let walletId: String?
+    let categoryId: String?
+    let totalAmountIdr: Int64?
+    let note: String?
+    let clearNote: Bool
+    let receiptUrl: String?
+    let occurredAt: String?
+    let splitMethod: SplitMethod?
+    let participantMemberIds: [String]?
+    let exactAllocations: [ExactAllocationRequest]?
+    let items: [TransactionItemInputRequest]?
+    let clearItems: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case walletId
+        case categoryId
+        case totalAmountIdr
+        case note
+        case receiptUrl
+        case occurredAt
+        case splitMethod
+        case participantMemberIds
+        case exactAllocations
+        case items
+    }
+
+    init(
+        walletId: String? = nil,
+        categoryId: String? = nil,
+        totalAmountIdr: Int64? = nil,
+        note: String? = nil,
+        clearNote: Bool = false,
+        receiptUrl: String? = nil,
+        occurredAt: String? = nil,
+        splitMethod: SplitMethod? = nil,
+        participantMemberIds: [String]? = nil,
+        exactAllocations: [ExactAllocationRequest]? = nil,
+        items: [TransactionItemInputRequest]? = nil,
+        clearItems: Bool = false
+    ) {
+        self.walletId = walletId
+        self.categoryId = categoryId
+        self.totalAmountIdr = totalAmountIdr
+        self.note = note
+        self.clearNote = clearNote
+        self.receiptUrl = receiptUrl
+        self.occurredAt = occurredAt
+        self.splitMethod = splitMethod
+        self.participantMemberIds = participantMemberIds
+        self.exactAllocations = exactAllocations
+        self.items = items
+        self.clearItems = clearItems
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(walletId, forKey: .walletId)
+        try container.encodeIfPresent(categoryId, forKey: .categoryId)
+        try container.encodeIfPresent(totalAmountIdr, forKey: .totalAmountIdr)
+        if clearNote {
+            try container.encodeNil(forKey: .note)
+        } else {
+            try container.encodeIfPresent(note, forKey: .note)
+        }
+        try container.encodeIfPresent(receiptUrl, forKey: .receiptUrl)
+        try container.encodeIfPresent(occurredAt, forKey: .occurredAt)
+        try container.encodeIfPresent(splitMethod, forKey: .splitMethod)
+        try container.encodeIfPresent(participantMemberIds, forKey: .participantMemberIds)
+        try container.encodeIfPresent(exactAllocations, forKey: .exactAllocations)
+        if clearItems {
+            try container.encodeNil(forKey: .items)
+        } else {
+            try container.encodeIfPresent(items, forKey: .items)
+        }
+    }
+}
+
+struct UpdateTransactionResponse: Codable, Sendable {
+    let transaction: TransactionDTO
+    let splits: [ExpenseSplitDTO]
+    let walletBalanceIdr: Int64
 }
 
 struct DeleteTransactionResponse: Codable, Sendable {

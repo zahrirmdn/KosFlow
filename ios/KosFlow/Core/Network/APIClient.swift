@@ -189,6 +189,14 @@ final class APIClient: Sendable {
         )
     }
 
+    func updateTransaction(id: String, payload: UpdateTransactionRequest) async throws -> UpdateTransactionResponse {
+        try await request(
+            method: "PATCH",
+            path: "/transactions/\(id)",
+            body: payload
+        )
+    }
+
     func deleteTransaction(id: String) async throws -> DeleteTransactionResponse {
         try await request(
             method: "DELETE",

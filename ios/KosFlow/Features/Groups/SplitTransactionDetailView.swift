@@ -16,6 +16,9 @@ struct SplitTransactionDetailView: View {
     @State private var copiedAccount = false
     @State private var settlementGroupVM: GroupDetailViewModel?
     @State private var payPrefillTarget: DebtPayPrefill?
+    @State private var editGroupVM: GroupDetailViewModel?
+    @State private var showEditSheet = false
+    @State private var isPreparingEdit = false
 
     struct DebtPayPrefill: Identifiable {
         let id = UUID()
@@ -47,6 +50,15 @@ struct SplitTransactionDetailView: View {
         }
         let hasSettledSplit = detail.splits.contains { $0.paidAmountIdr > 0 || $0.status != .unpaid }
         return detail.transaction.userId == currentUserId && !hasSettledSplit
+    }
+
+    private var canEditTransaction: Bool {
+        guard let detail else { return false }
+        return detail.canEdit ?? canDeleteTransaction
+    }
+
+    private var canManageTransaction: Bool {
+        canEditTransaction || canDeleteTransaction
     }
 
     var body: some View {
@@ -90,28 +102,57 @@ struct SplitTransactionDetailView: View {
                         }
                         .padding(.top, 4)
                     }
-
-                    if canDeleteTransaction {
-                        KosFlowPrimaryCapsuleButton(
-                            title: "Hapus Transaksi Patungan",
-                            isLoading: isDeleting,
-                            isDisabled: isDeleting,
-                            style: .danger
-                        ) {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            showDeleteConfirm = true
-                        }
-                        .padding(.top, 4)
-                    }
                 }
             }
             .padding(.horizontal, KosFlowMetrics.screenPadding)
             .padding(.top, 12)
-            .padding(.bottom, KosFlowMetrics.dockBottomClearance)
+            .padding(.bottom, max(KosFlowMetrics.dockBottomClearance, 88))
         }
         .background(KosFlowColors.bgCanvas.ignoresSafeArea())
         .navigationTitle("Detail Patungan")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let detail, canManageTransaction {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if canEditTransaction {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                Task { await prepareAndOpenEditSheet(detail: detail) }
+                            } label: {
+                                Label("Edit Patungan", systemImage: "pencil")
+                            }
+                        }
+
+                        if canDeleteTransaction {
+                            Button(role: .destructive) {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                showDeleteConfirm = true
+                            } label: {
+                                Label("Hapus Patungan", systemImage: "trash")
+                            }
+                        }
+                    } label: {
+                        Group {
+                            if isPreparingEdit || isDeleting {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(KosFlowColors.textPrimary)
+                            }
+                        }
+                        .frame(width: 34, height: 34)
+                        .background(KosFlowColors.bgCard)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(KosFlowColors.borderSubtle, lineWidth: 1))
+                    }
+                    .disabled(isPreparingEdit || isDeleting)
+                    .accessibilityLabel("Kelola patungan")
+                }
+            }
+        }
         .refreshable {
             await loadDetail()
         }
@@ -152,6 +193,25 @@ struct SplitTransactionDetailView: View {
                             await loadDetail()
                             onSettlementSubmitted?()
                         }
+                    }
+                )
+            }
+        }
+        .sheet(isPresented: $showEditSheet) {
+            if let detail, let vm = editGroupVM {
+                GroupSplitExpenseSheet(
+                    viewModel: vm,
+                    currentUserId: detail.transaction.userId,
+                    editingDetail: detail,
+                    onUpdated: {
+                        Task {
+                            await loadDetail()
+                            onSettlementSubmitted?()
+                        }
+                        feedbackCenter.showSuccess(
+                            title: "Patungan Diperbarui",
+                            message: "Perubahan patungan telah disimpan dan porsi anggota dihitung ulang."
+                        )
                     }
                 )
             }
@@ -501,6 +561,30 @@ struct SplitTransactionDetailView: View {
             amountIdr: remainingMyOwedIdr,
             creditorAccountInfo: detail.payerPaymentAccount.rawText
         )
+    }
+
+    private func prepareAndOpenEditSheet(detail: TransactionDetailResponse) async {
+        guard let groupInfo = detail.group else { return }
+        isPreparingEdit = true
+        defer { isPreparingEdit = false }
+
+        let groupStub = GroupDTO(
+            id: groupInfo.id,
+            name: groupInfo.name,
+            description: nil,
+            inviteCode: "",
+            createdByUserId: "",
+            isArchived: false,
+            createdAt: detail.transaction.createdAt
+        )
+        let vm = GroupDetailViewModel(group: groupStub)
+        await vm.load()
+        if let err = vm.errorMessage {
+            errorMessage = err
+            return
+        }
+        editGroupVM = vm
+        showEditSheet = true
     }
 
     private func performDeleteTransaction() async {

@@ -6,6 +6,7 @@ import UIKit
 
 @MainActor
 final class BiometricLockManager: ObservableObject {
+    static let shared = BiometricLockManager()
     static let enabledStorageKey = "isBiometricLockEnabled"
 
     @Published var isLocked: Bool = false
@@ -13,6 +14,26 @@ final class BiometricLockManager: ObservableObject {
     @Published var hasFailedBiometricAttempt: Bool = false
 
     private var isEvaluating = false
+    private var suppressLockUntil: Date?
+    private var activeMediaPickerCount: Int = 0
+
+    func suppressNextBackgroundLock(duration: TimeInterval = 6.0) {
+        let candidate = Date().addingTimeInterval(duration)
+        if let existing = suppressLockUntil, existing > candidate {
+            return
+        }
+        suppressLockUntil = candidate
+    }
+
+    func setMediaPickerActive(_ active: Bool) {
+        if active {
+            activeMediaPickerCount += 1
+            suppressNextBackgroundLock(duration: 8.0)
+        } else {
+            activeMediaPickerCount = max(0, activeMediaPickerCount - 1)
+            suppressNextBackgroundLock(duration: 2.0)
+        }
+    }
 
     var isLockEnabled: Bool {
         UserDefaults.standard.bool(forKey: Self.enabledStorageKey)
@@ -48,12 +69,20 @@ final class BiometricLockManager: ObservableObject {
         }
     }
 
-    func lockIfEnabled(isAuthenticated: Bool) {
+    func lockIfEnabled(isAuthenticated: Bool, force: Bool = false) {
         guard isAuthenticated, isLockEnabled else {
             isLocked = false
             lastAuthError = nil
             hasFailedBiometricAttempt = false
             return
+        }
+        if !force {
+            if activeMediaPickerCount > 0 {
+                return
+            }
+            if let suppressUntil = suppressLockUntil, Date() < suppressUntil {
+                return
+            }
         }
         if !isLocked {
             lastAuthError = nil
@@ -133,5 +162,64 @@ final class BiometricLockManager: ObservableObject {
 
     func verifyBeforeEnabling() async -> Bool {
         await evaluateAuthentication(allowPasscodeFallback: true)
+    }
+}
+
+/// Presents `BiometricLockView` inside a dedicated top-level `UIWindow` (`windowLevel = .alert + 1`)
+/// so active `.sheet` and `.fullScreenCover` modals (like Catat Patungan) stay intact underneath
+/// without dismissing or losing form state.
+@MainActor
+final class BiometricLockWindowPresenter: ObservableObject {
+    private var lockWindow: UIWindow?
+
+    func update(
+        isPresented: Bool,
+        lockManager: BiometricLockManager,
+        userName: String?,
+        canAutoPrompt: Bool
+    ) {
+        if isPresented {
+            let lockRootView = BiometricLockView(
+                lockManager: lockManager,
+                userName: userName,
+                canAutoPrompt: canAutoPrompt
+            )
+
+            if let existingWindow = lockWindow,
+               let hosting = existingWindow.rootViewController as? UIHostingController<BiometricLockView> {
+                hosting.rootView = lockRootView
+                existingWindow.isHidden = false
+                existingWindow.makeKeyAndVisible()
+                return
+            }
+
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard let targetScene = scenes.first(where: { $0.activationState == .foregroundActive })
+                ?? scenes.first(where: { $0.activationState == .foregroundInactive })
+                ?? scenes.first
+            else {
+                return
+            }
+
+            let window = UIWindow(windowScene: targetScene)
+            window.windowLevel = .alert + 1
+            let hosting = UIHostingController(rootView: lockRootView)
+            hosting.view.backgroundColor = .clear
+            window.rootViewController = hosting
+            window.alpha = 0
+            window.makeKeyAndVisible()
+            UIView.animate(withDuration: 0.22) {
+                window.alpha = 1
+            }
+            lockWindow = window
+        } else if let windowToHide = lockWindow {
+            lockWindow = nil
+            UIView.animate(withDuration: 0.22, animations: {
+                windowToHide.alpha = 0
+            }) { _ in
+                windowToHide.isHidden = true
+                windowToHide.rootViewController = nil
+            }
+        }
     }
 }

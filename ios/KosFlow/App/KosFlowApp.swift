@@ -5,7 +5,8 @@ import SwiftUI
 struct KosFlowApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var session = SessionViewModel()
-    @StateObject private var biometricLock = BiometricLockManager()
+    @ObservedObject private var biometricLock = BiometricLockManager.shared
+    @StateObject private var lockWindowPresenter = BiometricLockWindowPresenter()
     @StateObject private var feedbackCenter = KosFlowFeedbackCenter()
     @State private var showSplash = true
     @State private var pendingJoinInviteCode: String?
@@ -24,16 +25,6 @@ struct KosFlowApp: App {
                     }
                 }
 
-                if session.isAuthenticated && biometricLock.isLocked {
-                    BiometricLockView(
-                        lockManager: biometricLock,
-                        userName: session.userName,
-                        canAutoPrompt: !showSplash
-                    )
-                    .transition(.opacity)
-                    .zIndex(99)
-                }
-
                 if showSplash {
                     KosFlowSplashView(isSessionReady: true) {
                         showSplash = false
@@ -42,7 +33,6 @@ struct KosFlowApp: App {
                     .zIndex(100)
                 }
             }
-            .animation(.easeInOut(duration: 0.25), value: biometricLock.isLocked)
             .tint(KosFlowColors.accentPrimary)
             .environmentObject(feedbackCenter)
             .kosFlowFeedbackOverlay(feedbackCenter)
@@ -53,19 +43,37 @@ struct KosFlowApp: App {
                 }
             }
             .onAppear {
-                biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated)
+                biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated, force: true)
+                syncBiometricLockWindow()
             }
             .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .background || newPhase == .inactive {
-                    biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated)
+                if newPhase == .background {
+                    biometricLock.lockIfEnabled(isAuthenticated: session.isAuthenticated, force: false)
                 }
             }
             .onChange(of: session.isAuthenticated) { _, isAuth in
                 if !isAuth {
                     biometricLock.isLocked = false
                 }
+                syncBiometricLockWindow()
+            }
+            .onChange(of: biometricLock.isLocked) { _, _ in
+                syncBiometricLockWindow()
+            }
+            .onChange(of: showSplash) { _, _ in
+                syncBiometricLockWindow()
             }
         }
+    }
+
+    private func syncBiometricLockWindow() {
+        let shouldShow = session.isAuthenticated && biometricLock.isLocked && !showSplash
+        lockWindowPresenter.update(
+            isPresented: shouldShow,
+            lockManager: biometricLock,
+            userName: session.userName,
+            canAutoPrompt: !showSplash
+        )
     }
 }
 

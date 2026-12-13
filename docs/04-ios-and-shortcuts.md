@@ -33,19 +33,26 @@ Implementasi acuan: `ios/KosFlow/Core/Security/KeychainManager.swift` & `ios/Kos
   - Injeksi otomatis `Authorization: Bearer <token>` dari `KeychainManager.shared`.
   - Injeksi `Idempotency-Key` yang konsisten antar-retry untuk setiap request `POST` dan `PATCH`.
 
-## 4. Aturan On-Device Vision OCR (Galeri & Kamera In-App)
+## 4. Aturan OCR Struk (Multimodal AI + On-Device Vision Fallback)
 
-Implementasi acuan: `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `ios/KosFlow/Core/OCR/ReceiptItemScanner.swift`, `QuickVerifyOCRSheet` (`DashboardView.swift`), dan `SettlementSheetView.swift`.
+Implementasi acuan: `ios/KosFlow/Core/OCR/ReceiptScanService.swift`, `ios/KosFlow/Core/OCR/ReceiptItemScanner.swift`, `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `QuickScanExpenseSheet.swift`, `GroupDetailView.swift` (`GroupSplitExpenseSheet`), `QuickVerifyOCRSheet` (`DashboardView.swift`), dan `SettlementSheetView.swift`.
 
-### A. On-Device OCR (`TransferOCRParser.swift`)
+### A. On-Device OCR Bukti Transfer (`TransferOCRParser.swift`)
 - Wajib menggunakan Apple `Vision` (`VNRecognizeTextRequest`) dengan:
   - `recognitionLevel = .accurate`
   - `usesLanguageCorrection = true`
   - `recognitionLanguages = ["id-ID", "en-US"]`
-- Pemrosesan OCR dilakukan **100% lokal di perangkat** (jangan kirim gambar mentah ke layanan AI pihak ketiga).
+- Pemrosesan bukti transfer pelunasan (`QuickVerifyOCRSheet` & `SettlementSheetView`) tetap dilakukan **100% lokal di perangkat** tanpa mengirim gambar ke AI eksternal.
 - Parsing nominal harus menangani variasi format transfer bank & e-wallet Indonesia (BCA, Mandiri, BRI, BNI, GoPay, OVO, DANA, ShopeePay, QRIS — mis. `Rp 150.000`, `Rp150.000,00`, `IDR 1,250,000.00`, `150.000,-`) dan menghasilkan `Int64` + `rawSnippet`.
 
-### B. Alur Verifikasi Bukti Transfer In-App (`QuickVerifyOCRSheet` & `SettlementSheetView`)
+### B. Hybrid Multimodal AI + Graceful Fallback untuk Struk (`ReceiptScanService.swift`)
+- Digunakan pada **Scan Pengeluaran Pribadi** (`QuickScanExpenseSheet`) dan **Catat Patungan** (`GroupSplitExpenseSheet` & `DashboardQuickSplitSheet`):
+  1. **Normalisasi & Kompresi di Perangkat:** Perbaiki orientasi `UIImage`, resize sisi terpanjang maks `1280px`, dan kompres JPEG (`quality 0.72`, target `<= 350 KB`).
+  2. **Primary AI Parser (`POST /api/v1/ocr/parse-receipt`):** Kirim gambar terkompresi *in-memory* beserta daftar kategori ke backend (`timeout 8 detik`, tanpa retry panjang). Gambar tidak disimpan permanen oleh backend.
+  3. **Graceful Local Fallback:** Jika perangkat offline, timeout, atau backend merespons `429`/`503`, `ReceiptScanService` otomatis jatuh kembali ke `ReceiptItemScanner` (Apple Vision lokal) secara transparan sehingga pengguna tetap memperoleh hasil tanpa error gagal pindai.
+  4. **Aturan Integritas Form:** Harga tiap item wajib murni sesuai struk (diskon/ongkir direfleksikan di `totalAmountIdr` dan `Ringkasan Struk`), dan kolom **Catatan / Keterangan** wajib tetap kosong (`""`) untuk diisi sendiri oleh pengguna.
+
+### C. Alur Verifikasi Bukti Transfer In-App (`QuickVerifyOCRSheet` & `SettlementSheetView`)
 - Pengguna memilih screenshot/foto bukti transfer secara manual melalui `PhotosPicker` (Galeri) atau Kamera di dalam aplikasi (`QuickVerifyOCRSheet` dari Beranda maupun form `SettlementSheetView` di Grup).
 - Alur wajib:
   1. Ekstrak nominal via `TransferOCRParser.parse(imageData:)`.
@@ -89,9 +96,9 @@ Implementasi acuan: `ios/KosFlow/Core/OCR/TransferOCRParser.swift`, `ios/KosFlow
 
 ## 8. Scanner Struk Itemized, Detail Patungan & Bayar Utang 1-Tap (v2.1)
 
-- **Scanner Struk Itemized (`ReceiptItemScanner.swift`):**
-  - Memakai Apple Vision (`VNRecognizeTextRequest`, `recognitionLevel = .accurate`) dengan *bounding box Y-coordinate clustering* untuk menggabungkan nama barang di kiri dan harga Rupiah (`Int64`) di kanan per baris.
-  - Menyaring baris ringkasan non-barang (`SUBTOTAL`, `TOTAL`, `PPN`, `TAX`, `TUNAI`, `CASH`, `KEMBALI`, `CHANGE`, `DISKON`) dan menghasilkan daftar item yang dapat diedit pada `GroupSplitExpenseSheet` maupun `DashboardQuickSplitSheet`, lengkap dengan pill per item (**Patungan Bersama** vs **Khusus: \<Nama\>**) yang langsung memperbarui *Live Preview Strip* porsi tiap anggota secara real-time.
+- **Scanner Struk Itemized (`ReceiptScanService.swift` + `ReceiptItemScanner.swift`):**
+  - `ReceiptScanService` memprioritaskan ekstraksi Multimodal Gemini Flash via `POST /api/v1/ocr/parse-receipt` (timeout `8 detik`), dan otomatis *fallback* ke `ReceiptItemScanner` (Apple Vision `VNRecognizeTextRequest` + *bounding box Y-coordinate clustering*) saat offline, timeout, `429`, atau `503`.
+  - Menyaring baris ringkasan non-barang (`SUBTOTAL`, `TOTAL`, `PPN`, `TAX`, `TUNAI`, `CASH`, `KEMBALI`, `CHANGE`, `DISKON`, `ONGKIR`, `BIAYA LAYANAN`), menjaga harga barang **murni sesuai struk**, membiarkan kolom **Catatan / Keterangan** kosong (`""`), dan menampilkan blok **Ringkasan Struk** (`Subtotal Barang` → `Diskon / Biaya Tambahan` → `Total Dibayar`) serta pill per item (**Patungan Bersama** vs **Khusus: \<Nama\>**) yang memperbarui *Live Preview Strip* secara real-time.
 - **Layar Detail Transaksi Patungan (`SplitTransactionDetailView.swift`):**
   - Dibuka dari baris transaksi patungan di `GroupDetailView` maupun `TransactionsView` melalui `GET /api/v1/transactions/:id`.
   - Menampilkan thumbnail foto struk (ketuk untuk *fullscreen zoom viewer*), kartu rincian barang dengan badge kepemilikan item, kartu pembagian porsi tiap anggota + status lunas, serta tombol CTA **"Bayar Bagian Saya"** bila user yang login masih memiliki utang.

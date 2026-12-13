@@ -125,6 +125,11 @@ Status kode standar:
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/uploads/presign` | Bearer JWT | Validasi MIME (`image/jpeg`, `image/png`, `image/webp`) & batas `<= 500 KB`; hasilkan presigned PUT URL Cloudflare R2 (atau `503 StorageNotConfigured` jika env `R2_*` belum diisi) |
 
+### K. AI Receipt Parser (`backend/src/routes/ocr.routes.ts`)
+| Method | Endpoint | Auth | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/ocr/parse-receipt` | Bearer JWT | Parsing struk belanja/bukti pembayaran secara *in-memory* via Multimodal Gemini Flash + deterministic integer sanity check; mengembalikan `503` terstruktur bila `GEMINI_API_KEY` belum diset atau limit `429` tercapai agar iOS otomatis *fallback* ke OCR lokal |
+
 ## 3. Kontrak Detail Endpoint v1.2
 
 ### 3.1 `GET /api/v1/budgets?month=YYYY-MM` & `PUT /api/v1/budgets`
@@ -346,3 +351,50 @@ Digunakan oleh `QuickVerifyOCRSheet` setelah ekstraksi nominal via Apple Vision:
 }
 ```
 - Hanya kandidat dengan `viewerRole === "creditor"` yang boleh dilanjutkan ke `PATCH /api/v1/settlements/:id/confirm` setelah persetujuan eksplisit pengguna.
+
+### 4.3 AI Receipt Parser & Graceful Local Fallback (`POST /api/v1/ocr/parse-receipt`)
+Digunakan oleh `ReceiptScanService` (`QuickScanExpenseSheet`, `GroupSplitExpenseSheet`, `DashboardQuickSplitSheet`) dengan pemrosesan gambar **100% *in-memory*** (tidak disimpan permanen di server/database):
+
+- **Request `POST /api/v1/ocr/parse-receipt`:**
+```json
+{
+  "imageBase64": "<base64 max 700000 chars (~500 KB)>",
+  "mimeType": "image/jpeg",
+  "categories": ["Makan & Minum", "Transportasi", "Belanja", "Utilitas Kos", "Hiburan", "Lainnya"]
+}
+```
+- **Model & Fallback Backend:**
+  - Memanggil Gemini REST API (`GEMINI_MODEL` dari env, default `gemini-3.8-flash`) dengan `temperature: 0` dan `responseSchema` JSON terstruktur.
+  - Jika primary model merespons `429` atau `404`, backend mencoba sekali fallback ke `gemini-3.1-flash-lite`.
+  - Jika `GEMINI_API_KEY` belum dikonfigurasi (`AiOcrNotConfigured`) atau kuota/limit tetap `429` / gagal (`AiOcrUnavailable`), backend mengembalikan **HTTP `503`** terstruktur `{ error, message }` agar klien iOS langsung *fallback* mulus ke `ReceiptItemScanner` (Apple Vision lokal) tanpa kegagalan UI.
+- **Deterministic Sanity Check & Aturan Data:**
+  - Seluruh nominal Rupiah wajib integer `BIGINT` (`>= 0`, bebas `FLOAT`, desimal sen `,00`/`.00` dibuang).
+  - Harga tiap barang pada `items` **murni sesuai yang tertulis di struk** (tidak dipotong/diskalakan oleh diskon atau voucher).
+  - Baris non-barang (`Paid`, `Subtotal`, `Total Sum`, `Voucher Diskon`, `Biaya Pengiriman`, `Biaya Layanan`, `Pajak`, `Cash`, `Kembalian`) tidak dimasukkan ke `items`. Untuk bukti transfer/QRIS tanpa rincian barang, `items` dikembalikan sebagai `[]`.
+  - `adjustmentIdr` dihitung deterministik sebagai `items.length > 0 ? totalAmountIdr - itemsSubtotalIdr : 0`.
+  - Kolom catatan/keterangan tidak diisi dari hasil OCR (tetap `""` di klien agar diisi manual oleh pengguna).
+- **Response `200`:**
+```json
+{
+  "totalAmountIdr": 41000,
+  "itemsSubtotalIdr": 56000,
+  "adjustmentIdr": -15000,
+  "transactionDate": "2026-12-09",
+  "suggestedCategoryName": "Makan & Minum",
+  "items": [
+    {
+      "name": "Ayam Bakar Kalasan/Potong",
+      "quantity": 2,
+      "unitPriceIdr": 24000,
+      "subtotalIdr": 48000
+    },
+    {
+      "name": "Terong goreng /1pcs",
+      "quantity": 1,
+      "unitPriceIdr": 8000,
+      "subtotalIdr": 8000
+    }
+  ],
+  "parserSource": "ai"
+}
+```

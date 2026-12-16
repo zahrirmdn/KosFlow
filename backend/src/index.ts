@@ -17,9 +17,67 @@ import { uploadsRoutes } from './routes/uploads.routes.js';
 import { walletsRoutes } from './routes/wallets.routes.js';
 import { AppError } from './services/errors.js';
 
+const DEFAULT_CORS_ORIGINS = new Set([
+  'http://localhost:5173',
+  'http://localhost:4173',
+  'http://localhost:3000',
+]);
+
+function isAllowedCorsOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (DEFAULT_CORS_ORIGINS.has(origin)) {
+    return true;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  const rawEnvOrigins = process.env.CORS_ORIGINS?.trim();
+  if (rawEnvOrigins) {
+    const allowedEntries = rawEnvOrigins
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+
+    for (const entry of allowedEntries) {
+      if (entry === '*') {
+        return true;
+      }
+      if (entry.startsWith('https://*.') || entry.startsWith('http://*.') || entry.startsWith('*.')) {
+        const cleanPattern = entry.replace(/^https?:\/\//, '');
+        const suffix = cleanPattern.slice(1); // e.g. ".vercel.app"
+        const protocolMatches = entry.startsWith('http://')
+          ? parsed.protocol === 'http:'
+          : parsed.protocol === 'https:';
+        if (protocolMatches && parsed.hostname.endsWith(suffix)) {
+          return true;
+        }
+      } else if (origin === entry) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Fallback when CORS_ORIGINS is not set: allow HTTPS Vercel preview/production deployments
+  return parsed.protocol === 'https:' && parsed.hostname.endsWith('.vercel.app');
+}
+
 const openApiApp = new OpenAPIHono<AppEnv>();
 
-openApiApp.use('/api/*', cors());
+const corsMiddleware = cors({
+  origin: (origin) => (isAllowedCorsOrigin(origin) ? origin : null),
+  allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
+  maxAge: 86400,
+});
+
+openApiApp.use('/api/*', corsMiddleware);
+openApiApp.use('/health', corsMiddleware);
 
 // Global error handler for domain errors & unexpected exceptions
 openApiApp.onError((err, c) => {

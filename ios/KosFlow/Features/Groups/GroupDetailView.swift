@@ -1633,18 +1633,25 @@ struct GroupSplitExpenseSheet: View {
 
     private func handlePickedReceipt(_ photoItem: PhotosPickerItem) async {
         isScanningReceipt = true
-        receiptScanStatus = "Memindai rincian struk di perangkat..."
+        receiptScanStatus = "Memindai rincian struk..."
         defer { isScanningReceipt = false }
 
         do {
-            guard let data = try await photoItem.loadTransferable(type: Data.self) else {
+            guard let data = try await photoItem.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data)
+            else {
                 receiptScanStatus = "Gagal memuat gambar struk."
                 return
             }
-            if let image = UIImage(data: data) {
-                receiptUIImage = image
+            receiptUIImage = image
+            if !isEditing {
+                note = ""
             }
-            let scanResult = try await ReceiptItemScanner.scan(imageData: data)
+
+            let scanResult = try await ReceiptScanService.shared.scanReceiptItems(
+                image: image,
+                rawData: data
+            )
             if let detectedDate = scanResult.detectedDate {
                 occurredAt = detectedDate
             }
@@ -1658,6 +1665,7 @@ struct GroupSplitExpenseSheet: View {
                 receiptScanStatus = nil
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {
+                draftItems = []
                 receiptScanStatus = scanResult.detectedTotalIdr > 0
                     ? "Total akhir \(RupiahFormatter.string(from: scanResult.detectedTotalIdr)) terdeteksi. Tambah item manual jika perlu."
                     : "Baris item tidak terbaca otomatis. Anda dapat menambah item secara manual."

@@ -27,22 +27,30 @@ struct ScannedReceiptItem: Identifiable, Hashable, Sendable {
     }
 }
 
+enum ReceiptParserSource: String, Sendable {
+    case ai
+    case localVision
+}
+
 struct ScannedReceiptResult: Sendable {
     let items: [ScannedReceiptItem]
     let detectedTotalIdr: Int64
     let itemsSubtotalIdr: Int64
     let detectedDate: Date?
+    let parserSource: ReceiptParserSource
 
     init(
         items: [ScannedReceiptItem],
         detectedTotalIdr: Int64,
         itemsSubtotalIdr: Int64 = 0,
-        detectedDate: Date? = nil
+        detectedDate: Date? = nil,
+        parserSource: ReceiptParserSource = .localVision
     ) {
         self.items = items
         self.detectedTotalIdr = detectedTotalIdr
         self.itemsSubtotalIdr = itemsSubtotalIdr
         self.detectedDate = detectedDate
+        self.parserSource = parserSource
     }
 }
 
@@ -56,10 +64,36 @@ enum ExpenseCategorySuggestion: String, Sendable {
 
 struct PersonalReceiptScanResult: Sendable {
     let detectedTotalIdr: Int64
+    let itemsSubtotalIdr: Int64
+    let adjustmentIdr: Int64
     let items: [ScannedReceiptItem]
     let suggestedCategory: ExpenseCategorySuggestion
+    let suggestedCategoryName: String?
     let detectedDate: Date?
     let rawLines: [String]
+    let parserSource: ReceiptParserSource
+
+    init(
+        detectedTotalIdr: Int64,
+        itemsSubtotalIdr: Int64 = 0,
+        adjustmentIdr: Int64 = 0,
+        items: [ScannedReceiptItem],
+        suggestedCategory: ExpenseCategorySuggestion,
+        suggestedCategoryName: String? = nil,
+        detectedDate: Date? = nil,
+        rawLines: [String] = [],
+        parserSource: ReceiptParserSource = .localVision
+    ) {
+        self.detectedTotalIdr = detectedTotalIdr
+        self.itemsSubtotalIdr = itemsSubtotalIdr
+        self.adjustmentIdr = adjustmentIdr
+        self.items = items
+        self.suggestedCategory = suggestedCategory
+        self.suggestedCategoryName = suggestedCategoryName
+        self.detectedDate = detectedDate
+        self.rawLines = rawLines
+        self.parserSource = parserSource
+    }
 }
 
 enum ReceiptItemScanError: LocalizedError, Sendable {
@@ -274,13 +308,19 @@ enum ReceiptItemScanner {
 
         let suggestion = suggestCategory(rows: rows)
         let detectedDate = itemized.detectedDate ?? detectDate(from: rows)
+        let itemsSubtotal = itemized.items.reduce(Int64(0)) { $0 + $1.subtotalIdr }
+        let adjustment = itemized.items.isEmpty ? 0 : (resolvedTotal - itemsSubtotal)
 
         return PersonalReceiptScanResult(
             detectedTotalIdr: resolvedTotal,
+            itemsSubtotalIdr: itemsSubtotal,
+            adjustmentIdr: adjustment,
             items: itemized.items,
             suggestedCategory: suggestion,
+            suggestedCategoryName: nil,
             detectedDate: detectedDate,
-            rawLines: rows
+            rawLines: rows,
+            parserSource: .localVision
         )
     }
 

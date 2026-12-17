@@ -552,6 +552,27 @@ final class APIClient: Sendable {
         )
     }
 
+    // MARK: - AI Receipt OCR Endpoint
+
+    func parseReceipt(
+        imageData: Data,
+        mimeType: String = "image/jpeg",
+        categories: [String]? = nil
+    ) async throws -> ParseReceiptResponse {
+        let payload = ParseReceiptRequest(
+            imageBase64: imageData.base64EncodedString(),
+            mimeType: mimeType,
+            categories: categories
+        )
+        return try await request(
+            method: "POST",
+            path: "/ocr/parse-receipt",
+            body: payload,
+            timeoutInterval: 8,
+            allowRetry: false
+        )
+    }
+
     // MARK: - Core Request Engine
 
     private struct EmptyBody: Codable, Sendable {}
@@ -560,7 +581,9 @@ final class APIClient: Sendable {
         method: String,
         path: String,
         queryItems: [URLQueryItem] = [],
-        requiresAuth: Bool = true
+        requiresAuth: Bool = true,
+        timeoutInterval: TimeInterval = 20,
+        allowRetry: Bool = true
     ) async throws -> Response {
         try await performRequest(
             method: method,
@@ -568,7 +591,9 @@ final class APIClient: Sendable {
             queryItems: queryItems,
             bodyData: nil,
             requiresAuth: requiresAuth,
-            idempotencyKey: nil
+            idempotencyKey: nil,
+            timeoutInterval: timeoutInterval,
+            allowRetry: allowRetry
         )
     }
 
@@ -578,7 +603,9 @@ final class APIClient: Sendable {
         queryItems: [URLQueryItem] = [],
         body: Body,
         requiresAuth: Bool = true,
-        idempotencyKey: String? = nil
+        idempotencyKey: String? = nil,
+        timeoutInterval: TimeInterval = 20,
+        allowRetry: Bool = true
     ) async throws -> Response {
         let encoder = JSONEncoder()
         let data = try encoder.encode(body)
@@ -588,7 +615,9 @@ final class APIClient: Sendable {
             queryItems: queryItems,
             bodyData: data,
             requiresAuth: requiresAuth,
-            idempotencyKey: idempotencyKey
+            idempotencyKey: idempotencyKey,
+            timeoutInterval: timeoutInterval,
+            allowRetry: allowRetry
         )
     }
 
@@ -598,7 +627,9 @@ final class APIClient: Sendable {
         queryItems: [URLQueryItem],
         bodyData: Data?,
         requiresAuth: Bool,
-        idempotencyKey: String?
+        idempotencyKey: String?,
+        timeoutInterval: TimeInterval = 20,
+        allowRetry: Bool = true
     ) async throws -> Response {
         guard var components = URLComponents(string: baseURLString + path) else {
             throw APIClientError.invalidURL
@@ -615,11 +646,12 @@ final class APIClient: Sendable {
             (method == "POST" || method == "PATCH") ? (idempotencyKey ?? UUID().uuidString) : nil
 
         var lastError: Error?
+        let attempts = allowRetry ? maxRetryAttempts : 1
 
-        for attempt in 1...maxRetryAttempts {
+        for attempt in 1...attempts {
             var urlRequest = URLRequest(url: url)
             urlRequest.httpMethod = method
-            urlRequest.timeoutInterval = 20
+            urlRequest.timeoutInterval = timeoutInterval
             urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
 
             if let bodyData {
@@ -646,7 +678,7 @@ final class APIClient: Sendable {
 
                 // Retry transient gateway / Neon cold-start errors (502, 503, 504),
                 // but do not retry deterministic 503 StorageNotConfigured.
-                if [502, 503, 504].contains(httpResponse.statusCode), attempt < maxRetryAttempts {
+                if [502, 503, 504].contains(httpResponse.statusCode), attempt < attempts {
                     if httpResponse.statusCode == 503,
                        let apiErr = try? JSONDecoder().decode(APIErrorResponse.self, from: data),
                        apiErr.error == "StorageNotConfigured" {
@@ -688,7 +720,7 @@ final class APIClient: Sendable {
                 throw error
             } catch {
                 lastError = error
-                if shouldRetryNetworkError(error), attempt < maxRetryAttempts {
+                if shouldRetryNetworkError(error), attempt < attempts {
                     try await Task.sleep(for: .milliseconds(800 * attempt))
                     continue
                 }

@@ -1200,6 +1200,31 @@ struct DeleteTransactionResponse: Codable, Sendable {
     let message: String
 }
 
+// MARK: - AI Receipt OCR
+
+struct ParseReceiptRequest: Encodable, Sendable {
+    let imageBase64: String
+    let mimeType: String
+    let categories: [String]?
+}
+
+struct ParsedReceiptItemDTO: Codable, Sendable, Hashable {
+    let name: String
+    let quantity: Int
+    let unitPriceIdr: Int64
+    let subtotalIdr: Int64
+}
+
+struct ParseReceiptResponse: Codable, Sendable {
+    let totalAmountIdr: Int64
+    let itemsSubtotalIdr: Int64
+    let adjustmentIdr: Int64
+    let transactionDate: String?
+    let suggestedCategoryName: String?
+    let items: [ParsedReceiptItemDTO]
+    let parserSource: String
+}
+
 extension Notification.Name {
     static let kosFlowTransactionsDidChange = Notification.Name("kosFlowTransactionsDidChange")
 }

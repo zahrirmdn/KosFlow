@@ -49,6 +49,7 @@
 		A70000000000000000000002 /* GroupInviteQRSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70000000000000000000002 /* GroupInviteQRSheet.swift */; };
 		A70000000000000000000003 /* QRCodeScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70000000000000000000003 /* QRCodeScannerView.swift */; };
 		A70000000000000000000004 /* QuickScanExpenseSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70000000000000000000004 /* QuickScanExpenseSheet.swift */; };
+		A80000000000000000000001 /* ReceiptScanService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B80000000000000000000001 /* ReceiptScanService.swift */; };
 		DFCDE30F0856586256AF70CE /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61FAAACEB5B5EB40B80D489 /* ProfileView.swift */; };
 		EDD1C2AC56C46FF0C257758D /* GroupsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0806A881B982230303B39C99 /* GroupsView.swift */; };
 		EF25406E4A25306A4E70BC29 /* WalletsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 529E76E25CB3C60E1A08865B /* WalletsViewModel.swift */; };
@@ -101,6 +102,7 @@
 		B70000000000000000000002 /* GroupInviteQRSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupInviteQRSheet.swift; sourceTree = "<group>"; };
 		B70000000000000000000003 /* QRCodeScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeScannerView.swift; sourceTree = "<group>"; };
 		B70000000000000000000004 /* QuickScanExpenseSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickScanExpenseSheet.swift; sourceTree = "<group>"; };
+		B80000000000000000000001 /* ReceiptScanService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptScanService.swift; sourceTree = "<group>"; };
 		C9E7DE8BE20DFAA5871FFE53 /* AuthViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthViewModel.swift; sourceTree = "<group>"; };
 		CBE2F6BAC3E8F1954B5234FF /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		D4379ECE4FF76C8B7F3FE3E2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -209,6 +211,7 @@
 			isa = PBXGroup;
 			children = (
 				B50000000000000000000001 /* ReceiptItemScanner.swift */,
+				B80000000000000000000001 /* ReceiptScanService.swift */,
 				818EF99365864220F4A3A993 /* TransferOCRParser.swift */,
 			);
 			path = OCR;
@@ -450,6 +453,7 @@
 				A70000000000000000000002 /* GroupInviteQRSheet.swift in Sources */,
 				A70000000000000000000003 /* QRCodeScannerView.swift in Sources */,
 				A70000000000000000000004 /* QuickScanExpenseSheet.swift in Sources */,
+				A80000000000000000000001 /* ReceiptScanService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1,4 +1,4 @@
-# 04 — KosFlow Web PWA (`web/`) & Deployment Vercel
+# 04 - KosFlow Web PWA (`web/`) & Deployment Vercel
 
 Dokumen ini mendokumentasikan arsitektur, struktur modul, konfigurasi Progressive Web App (PWA), dan panduan deployment untuk klien web mobile-first **KosFlow** (`web/`).
 
@@ -12,8 +12,9 @@ Dokumen ini mendokumentasikan arsitektur, struktur modul, konfigurasi Progressiv
 
 ```text
 web/
+├── .env.example                # Contoh VITE_API_BASE_URL untuk lokal/produksi
 ├── index.html                  # Meta PWA iOS/Android, viewport-fit=cover, dan title
-├── package.json                # Vite, React 19, TypeScript, Tailwind CSS, vite-plugin-pwa
+├── package.json                # Vite, React 19, TypeScript, Tailwind CSS, vite-plugin-pwa, qrcode, html5-qrcode
 ├── tsconfig.json / tsconfig.app.json / tsconfig.node.json
 ├── vite.config.ts              # Konfigurasi Vite + Tailwind v4 + VitePWA manifest
 ├── vercel.json                 # SPA rewrite agar deep link (/join?code=...) tidak 404
@@ -25,13 +26,19 @@ web/
 └── src/
     ├── main.tsx                # Entry point + BrowserRouter + registrasi SW PWA
     ├── App.tsx                 # Routing auth, /join?code=..., dan shell 4 tab
-    ├── index.css               # Design tokens (Light/Dark) & utility safe-area
+    ├── index.css               # Design tokens (Light/Dark), anti-zoom iOS 16px input, safe-area
     ├── lib/
-    │   ├── api.ts              # HTTP client (Bearer JWT, retry GET cold start, timeout 15s)
+    │   ├── api.ts              # HTTP client (Bearer JWT, auto-refresh, retry GET, timeout 15s)
     │   ├── format.ts           # Formatter integer Rupiah & tanggal lokal Indonesia
-    │   └── cache.ts            # Offline read cache berbasis localStorage
+    │   ├── cache.ts            # Offline read cache berbasis localStorage
+    │   ├── institutions.ts     # Katalog 16 bank Indonesia, 5 e-wallet, dan tunai
+    │   ├── imageCompress.ts    # Kompresor struk (<=350 KB) & avatar (<=256px, <=100 KB)
+    │   ├── qr.ts               # Generator & parser QR undangan grup
+    │   ├── ics.ts              # Generator pengingat kalender tagihan (.ics VALARM H-1 09:00)
+    │   └── pinLock.ts          # Enkripsi PIN 6-digit lokal (SHA-256 + salt) & lock timeout 30s
     ├── stores/
-    │   ├── authStore.ts        # Sesi token, profil user (/auth/me), & pendingInviteCode
+    │   ├── authStore.ts        # Sesi token, profil/password/hapus akun, & pendingInviteCode
+    │   ├── financeStore.ts     # State ringkasan, dompet, transaksi, anggaran, tagihan, target
     │   └── themeStore.ts       # Preferensi Light/Dark/System & toggle isBalanceHidden
     ├── components/ui/
     │   ├── AppShell.tsx        # Mobile frame (max-w-430px), safe-area, banner Mode Offline
@@ -45,7 +52,16 @@ web/
     │   └── ErrorBanner.tsx
     └── features/
         ├── auth/               # AuthPage (Welcome) & EmailAuthSheet (Masuk/Daftar)
-        └── tabs/               # MainLayout & placeholder fungsional 4 tab utama
+        ├── home/               # Beranda, saldo bersih, & pintasan 1-tap ke Perencanaan
+        ├── wallets/            # Stacked Tactile Wallet, detail dompet, CRUD & arsip/restore
+        ├── transactions/       # Form & detail transaksi pribadi (pengeluaran/pemasukan/transfer)
+        ├── scan/               # Scan Struk AI (Gemini Flash) & konversi ke patungan grup
+        ├── groups/             # Grup kos, QR invite/scanner, patungan itemized, pelunasan 1-tap
+        ├── planning/           # PlanningAnalyticsView (5-bucket budget & top spending)
+        ├── bills/              # Tagihan & cicilan rutin, bayar ACID, & ekspor .ics
+        ├── goals/              # Tabungan & target keuangan + checklist langkah + setor ACID
+        ├── profile/            # Profil lengkap, siklus gajian, PIN 6-digit portal overlay, hapus akun
+        └── tabs/               # MainLayout (4 tab + Scan Spotlight + PinLockOverlay)
 ```
 
 ## 3. Konfigurasi PWA & Ikon
@@ -76,12 +92,24 @@ Pada `web/index.html`:
   - Mengizinkan origin lokal (`http://localhost:5173`, `http://localhost:4173`, `http://localhost:3000`), daftar origin di environment variable `CORS_ORIGINS`, serta fallback `https://*.vercel.app` bila `CORS_ORIGINS` belum diset.
   - Header yang diizinkan: `Content-Type`, `Authorization`, `Idempotency-Key`.
 
-## 5. Deployment di Vercel
+## 5. Fitur Keamanan Lokal & Kesiapan iOS Safari PWA
+
+- **PIN 6-Digit Opsional (`web/src/lib/pinLock.ts`):**
+  - PIN di-hash di sisi perangkat menggunakan Web Crypto API (`SHA-256` dengan 16-byte random salt) sebelum disimpan ke `localStorage`; PIN tidak pernah disimpan dalam teks polos maupun dikirim ke server.
+  - Aplikasi otomatis mengunci ulang saat dibuka kembali atau setelah kembali dari background lebih dari 30 detik (`visibilitychange`).
+  - `PinLockOverlay` dirender melalui portal `z-[100]` tanpa membongkar state form atau `BottomSheet` yang sedang terbuka.
+- **Anti-Zoom & Safe Area iOS Safari:**
+  - Seluruh kolom input, select, dan textarea memakai ukuran minimal `16px` pada layar mobile agar Safari iOS tidak melakukan zoom otomatis saat fokus.
+  - Kontainer memakai `min-h-dvh` serta padding `env(safe-area-inset-top/bottom)` sehingga konten aman dari notch, Dynamic Island, dan `FloatingPillTabBar`.
+
+## 6. Deployment di Vercel & Safari Add to Home Screen
 
 1. Buat project Vercel baru dengan **Root Directory** = `web`.
 2. **Framework Preset:** Vite (`npm run build`, output directory `dist`).
-3. **Environment Variable (opsional):**
+3. **Environment Variable (`web/.env.example`):**
    - `VITE_API_BASE_URL=https://kosflow-backend-iota.vercel.app/api/v1`
+   - Pastikan juga `CORS_ORIGINS` (atau fallback `*.vercel.app`) di backend produksi mencakup domain preview/produksi Vercel web.
+   - Pastikan `GEMINI_API_KEY` terisi pada environment backend Vercel agar endpoint `POST /api/v1/ocr/parse-receipt` berfungsi.
 4. `web/vercel.json` menyediakan SPA rewrite:
    ```json
    {
@@ -89,3 +117,5 @@ Pada `web/index.html`:
    }
    ```
    sehingga deep link undangan grup seperti `/join?code=DVDTZ2` langsung dimuat oleh router React tanpa 404.
+5. **Instalasi di iPhone (Safari Add to Home Screen):**
+   - Buka URL produksi KosFlow di **Safari** iPhone -> ketuk tombol **Share** -> pilih **Add to Home Screen** -> buka aplikasi dari ikon Layar Utama untuk pengalaman layar penuh (`display: standalone`).

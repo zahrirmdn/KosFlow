@@ -927,8 +927,14 @@ struct QuickScanExpenseSheet: View {
 
     private func runOCR(image: UIImage, data: Data) async {
         selectedImage = image
+        note = ""
         do {
-            let result = try await ReceiptItemScanner.scanPersonalExpense(imageData: data)
+            let categoryNames = availableCategories.map(\.name)
+            let result = try await ReceiptScanService.shared.scanPersonalExpense(
+                image: image,
+                rawData: data,
+                categoryNames: categoryNames
+            )
             scannedItems = result.items
             isItemsExpanded = !result.items.isEmpty && result.items.count <= 4
 
@@ -939,6 +945,7 @@ struct QuickScanExpenseSheet: View {
             }
 
             // Do not auto-populate note with noisy OCR text; user fills it optionally.
+            note = ""
             detectedReceiptDate = result.detectedDate
             if let detectedDate = result.detectedDate {
                 occurredAt = detectedDate
@@ -946,7 +953,7 @@ struct QuickScanExpenseSheet: View {
                 occurredAt = Date()
             }
 
-            applySuggestedCategory(result.suggestedCategory)
+            applySuggestedCategoryName(result.suggestedCategoryName, fallback: result.suggestedCategory)
 
             let dateSummaryText = result.detectedDate.map {
                 "Tanggal struk: \(Self.formattedReceiptDate($0))"
@@ -972,11 +979,31 @@ struct QuickScanExpenseSheet: View {
             scannedItems = []
             detectedReceiptDate = nil
             occurredAt = Date()
+            note = ""
             scanSummarySubtitle = "Isi detail transaksi secara manual"
             applySuggestedCategory(.other)
             errorMessage = error.localizedDescription
         }
         isScanning = false
+    }
+
+    private func applySuggestedCategoryName(
+        _ suggestedName: String?,
+        fallback: ExpenseCategorySuggestion
+    ) {
+        if let suggestedName {
+            let normalized = suggestedName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !normalized.isEmpty,
+               let matchedPreset = availableCategories.first(where: {
+                   $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalized
+               }) {
+                selectedCategoryId = matchedPreset.categoryId
+                selectedCategoryName = matchedPreset.name
+                isSuggestedCategory = true
+                return
+            }
+        }
+        applySuggestedCategory(fallback)
     }
 
     private static let receiptDateFormatter: DateFormatter = {

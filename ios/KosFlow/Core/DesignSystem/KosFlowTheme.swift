@@ -1781,6 +1781,13 @@ struct KosFlowReceiptSummaryBlock: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
+                Text("Ringkasan Struk")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(KosFlowColors.textSecondary)
+                Spacer()
+            }
+
+            HStack {
                 Text("Subtotal Barang")
                     .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(KosFlowColors.textSecondary)
